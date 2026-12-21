@@ -1,0 +1,33 @@
+# MEMORY.md
+
+Index only. Keep ≤200 lines / 25 KB. Details live in linked files. Memory is a hint — verify against code.
+
+## How to use
+
+- Do not load this file every session. Open it when a Pattern-Key, path, or user correction matches the task.
+- Read a linked lesson only when that match holds.
+- After a verified outcome, copy `templates/lesson.md` to `lessons/<domain>/<slug>.md` and index it in LESSONS.md. Unknown domain → `lessons/_unsorted/`.
+- After 3 recurrences of one Pattern-Key, copy `templates/pattern.md` to `patterns/<domain>/<key>.md` and propose one AGENTS.md rule (nested if domain-only). Do not write AGENTS.md without approval.
+- Daily log: `daily/<YYYY-MM-DD>/<stream>.md`, written with `tooling/agent-kit/daily.py note` (template `templates/daily.md`).
+- When a lesson is wrong, mark it superseded in place or delete it. Do not leave contradictions.
+
+## Project
+
+- Name: research-cli
+- Stack: Python >=3.11 (stdlib HTTP; Telethon for Telegram)
+- Constraints: see AGENTS.md Boundaries
+
+## Lessons
+
+Read [LESSONS.md](LESSONS.md) for verified findings and [DECISIONS.md](DECISIONS.md) for consequential choices. Keep only current task-relevant pointers here; do not duplicate the detailed indexes.
+
+## Patterns
+
+_None yet._
+
+## Do not store
+
+- Secrets, tokens, .env values
+- Chat transcripts or daily logs (those belong in `daily/`)
+- Commands already in AGENTS.md
+- Unverified guesses
