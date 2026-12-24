@@ -6,7 +6,7 @@ description: >
   look up, find, google, investigate, cite, gather sources, check the web, or
   find papers/literature — run this CLI, not vendor MCP. Match the query to
   providers by job (web, papers, reddit, x, telegram, exploits, malware) and
-  run only the matching set in parallel in one turn. Do not run the full
+  run only the matching set in parallel in one shell call (background jobs + wait). Do not run the full
   catalog. Do not wait on one provider before starting the next. CVE/exploit/PoC/RCE/hacktool
   → sploitus and exploitdb. Malware family/YARA/actor → malpedia. Telegram files:
   telegram download on telegram.target after a telegram search hit.
@@ -30,7 +30,7 @@ JSON on stdout, errors on stderr. Shared flags on every provider command: `--tim
 
 ## Search
 
-Match the query to rows. Run the **union of matching rows**. Copy invocations from **Commands**. Issue each matching command as its own concurrent tool call in **one turn** — not a shell script, and not one provider after another. Skip rows that do not match. If none match, use Web only.
+Match the query to rows. Run the **union of matching rows**. Copy invocations from **Commands**. Run all matching commands **at once in a single shell call**: start each in the background with its own output file, then `wait`, then read the files (e.g. `research-cli brave llm-context "q" > /tmp/r-brave.json & research-cli exa search "q" > /tmp/r-exa.json & wait`). Do not run one provider after another, and do not split them into separate shell tool calls: some harnesses (Claude Code) run sibling shell calls one after another, which made research 5-6x slower. Skip rows that do not match. If none match, use Web only.
 
 | Query is about | Providers |
 |---|---|

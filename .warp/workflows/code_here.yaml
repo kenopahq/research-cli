@@ -1,0 +1,5 @@
+name: Open in VS Code
+command: code .
+tags:
+  - editor
+description: Opens the current directory in VS Code
