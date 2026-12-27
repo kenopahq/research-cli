@@ -1,8 +1,8 @@
-"""X (Twitter) GraphQL search/thread. Cookie session + generated tid.
+"""X (Twitter) post search and tweet content.
 
-Guest search is 404. Logged-in web client: GET /i/api/graphql/{queryId}/SearchTimeline
-and TweetDetail, public web Bearer, ct0 CSRF, auth_token cookie, and
-x-client-transaction-id from homepage SVG + ondemand.s.js.
+Search: logged-in web GraphQL SearchTimeline (public web Bearer, ct0 CSRF,
+auth_token cookie, generated x-client-transaction-id).
+Content (threads + replies): public api.fxtwitter.com without auth/cookies.
 """
 
 from __future__ import annotations
@@ -40,8 +40,10 @@ from research_cli.providers.x_transaction import (
 from research_cli.update import cache_dir
 
 DEFAULT_ORIGIN = "https://x.com"
+FXTWITTER_ORIGIN = "https://api.fxtwitter.com"
 ASSET_ORIGIN = "https://abs.twimg.com"
 HOME_PATH = "/home"
+ROOT_PATH = "/"
 # Public web client token shipped in the JS bundle (not a user secret).
 WEB_BEARER = (
     "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs="
@@ -101,19 +103,12 @@ DEFAULT_FEATURES: dict[str, bool] = {
 }
 FALLBACK_QUERY_IDS = {
     "SearchTimeline": "hyPfJYJ_XAtDYoslQc-Rgg",
-    "TweetDetail": "XMOz5h24KAZ86qKffKTLdQ",
 }
 _OP_RE = re.compile(
-    r'queryId:"([A-Za-z0-9_-]+)",operationName:"(SearchTimeline|TweetDetail)"'
+    r'queryId:"([A-Za-z0-9_-]+)",operationName:"(SearchTimeline)"'
     r',operationType:"query",metadata:\{featureSwitches:(\[[^\]]*\])'
 )
 _STATUS_RE = re.compile(r"(?:/status/|/i/web/status/)(\d+)")
-TWEET_FIELD_TOGGLES = {
-    "withArticleRichContentState": True,
-    "withArticlePlainText": False,
-    "withGrokAnalyze": False,
-    "withDisallowedReplyControls": False,
-}
 BOOTSTRAP_TTL_S = 3600.0
 BOOTSTRAP_CACHE_VERSION = 1
 COOKIE_EXPIRED = "x cookies expired; set X_AUTH_TOKEN and X_CT0"
@@ -364,10 +359,11 @@ def build_home_request(
     auth_token: str,
     ct0: str,
     origin: str = DEFAULT_ORIGIN,
+    path: str = HOME_PATH,
 ) -> HttpRequest:
     return HttpRequest(
         method="GET",
-        url=join_url(origin, HOME_PATH),
+        url=join_url(origin, path),
         headers=_page_headers(auth_token, ct0),
         body=None,
     )
@@ -422,11 +418,23 @@ def _network_bootstrap(
     transport: Transport | None,
     timeout: float,
 ) -> XClient:
-    home = _execute_text(
-        build_home_request(auth_token=auth_token, ct0=ct0, origin=origin),
-        transport=transport,
-        timeout=timeout,
-    )
+    try:
+        home = _execute_text(
+            build_home_request(auth_token=auth_token, ct0=ct0, origin=origin),
+            transport=transport,
+            timeout=timeout,
+        )
+    except MissingKeyError:
+        home = _execute_text(
+            build_home_request(
+                auth_token=auth_token,
+                ct0=ct0,
+                origin=origin,
+                path=ROOT_PATH,
+            ),
+            transport=transport,
+            timeout=timeout,
+        )
     asset = _asset_origin(origin)
     ondemand = _execute_text(
         build_asset_request(
@@ -544,55 +552,6 @@ def build_search_request(
         method="GET",
         url=url,
         headers=_graphql_headers(auth_token, ct0, tid, origin=origin),
-        body=None,
-    )
-
-
-def build_thread_request(
-    tweet_id: str,
-    *,
-    auth_token: str,
-    ct0: str,
-    query_id: str,
-    tid: str,
-    cursor: str | None = None,
-    features: dict[str, bool] | None = None,
-    origin: str = DEFAULT_ORIGIN,
-) -> HttpRequest:
-    variables: dict[str, Any] = {
-        "focalTweetId": tweet_id,
-        "referrer": "tweet",
-        "with_rux_injections": False,
-        "rankingMode": "Relevance",
-        "includePromotedContent": True,
-        "withCommunity": True,
-        "withQuickPromoteEligibilityTweetFields": True,
-        "withBirdwatchNotes": True,
-        "withVoice": True,
-        "withV2Timeline": True,
-    }
-    if cursor:
-        variables["cursor"] = cursor
-    url = with_query(
-        join_url(origin, f"/i/api/graphql/{query_id}/TweetDetail"),
-        {
-            "variables": json.dumps(variables, separators=(",", ":")),
-            "features": json.dumps(
-                features or DEFAULT_FEATURES, separators=(",", ":")
-            ),
-            "fieldToggles": json.dumps(TWEET_FIELD_TOGGLES, separators=(",", ":")),
-        },
-    )
-    return HttpRequest(
-        method="GET",
-        url=url,
-        headers=_graphql_headers(
-            auth_token,
-            ct0,
-            tid,
-            origin=origin,
-            referer_path=f"/i/web/status/{tweet_id}",
-        ),
         body=None,
     )
 
@@ -932,6 +891,8 @@ def project_payload(payload: dict[str, Any], fields: list[str] | None) -> dict[s
         out["results"] = [_project_record(item, names) for item in out["results"]]
     if isinstance(out.get("tweet"), dict):
         out["tweet"] = _project_record(out["tweet"], names)
+    if isinstance(out.get("thread"), list):
+        out["thread"] = [_project_record(item, names) for item in out["thread"]]
     if isinstance(out.get("replies"), list):
         out["replies"] = [_project_record(item, names) for item in out["replies"]]
     return out
@@ -948,19 +909,264 @@ def parse_search_response(payload: Any) -> dict[str, Any]:
     }
 
 
-def parse_thread_response(payload: Any, tweet_id: str) -> dict[str, Any]:
-    tweets, cursors = parse_timeline(payload)
-    focal = next((item for item in tweets if item.get("id") == tweet_id), None)
-    replies = [item for item in tweets if item.get("id") != tweet_id]
+def build_fxtwitter_thread_request(
+    tweet_id: str,
+    *,
+    cursor: str | None = None,
+    origin: str = FXTWITTER_ORIGIN,
+) -> HttpRequest:
+    return HttpRequest(
+        method="GET",
+        url=with_query(
+            join_url(origin, f"/2/conversation/{tweet_id}"),
+            {"cursor": cursor},
+        ),
+        headers={
+            "Accept": "application/json",
+            "User-Agent": BROWSER_UA,
+        },
+        body=None,
+    )
+
+
+def _fx_urls(status: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = status.get("raw_text")
+    if not isinstance(raw, dict):
+        return []
+    facets = raw.get("facets")
+    if not isinstance(facets, list):
+        return []
+    urls: list[dict[str, Any]] = []
+    for facet in facets:
+        if not isinstance(facet, dict) or facet.get("type") != "url":
+            continue
+        original = facet.get("original")
+        expanded = facet.get("replacement")
+        if not original and not expanded:
+            continue
+        urls.append(
+            {
+                "url": original,
+                "expanded_url": expanded,
+                "display_url": facet.get("display"),
+            }
+        )
+    return urls
+
+
+def _fx_best_video_url(item: dict[str, Any]) -> str | None:
+    formats = item.get("formats")
+    best: str | None = None
+    best_br = -1
+    if isinstance(formats, list):
+        for variant in formats:
+            if not isinstance(variant, dict):
+                continue
+            href = variant.get("url")
+            if not isinstance(href, str) or not href:
+                continue
+            container = str(variant.get("container") or "")
+            if container and container != "mp4" and not href.endswith(".mp4"):
+                continue
+            try:
+                bitrate = int(variant.get("bitrate") or 0)
+            except (TypeError, ValueError):
+                bitrate = 0
+            if best is None or bitrate >= best_br:
+                best = href
+                best_br = bitrate
+    if best:
+        return best
+    transcode = item.get("transcode_url")
+    if isinstance(transcode, str) and transcode:
+        return transcode
+    return None
+
+
+def _fx_media_item(
+    item: dict[str, Any], *, external: bool = False
+) -> dict[str, Any] | None:
+    kind = "video" if external else item.get("type")
+    if not isinstance(kind, str) or not kind:
+        kind = "unknown"
+    alt = item.get("altText") or item.get("alt_text")
+    if external:
+        url = item.get("thumbnail_url") or item.get("url")
+        video = item.get("url")
+    else:
+        url = item.get("url")
+        video = None
+        if kind in {"video", "gif"}:
+            video = _fx_best_video_url(item)
+            if not video:
+                raw_url = item.get("url")
+                if isinstance(raw_url, str) and raw_url.endswith(".mp4"):
+                    video = raw_url
+            thumb = item.get("thumbnail_url")
+            if isinstance(thumb, str) and thumb:
+                url = thumb
+    if not url and not video:
+        return None
+    record: dict[str, Any] = {"type": kind, "url": url, "alt": alt}
+    if video:
+        record["video_url"] = video
+    return record
+
+
+def _fx_media_items(media: Any) -> list[dict[str, Any]]:
+    if not isinstance(media, dict):
+        return []
+    items: list[dict[str, Any]] = []
+    raw_all = media.get("all")
+    if isinstance(raw_all, list) and raw_all:
+        for raw in raw_all:
+            if isinstance(raw, dict):
+                record = _fx_media_item(raw)
+                if record:
+                    items.append(record)
+        return items
+    for key in ("photos", "videos"):
+        raw_list = media.get(key)
+        if not isinstance(raw_list, list):
+            continue
+        for raw in raw_list:
+            if isinstance(raw, dict):
+                record = _fx_media_item(raw)
+                if record:
+                    items.append(record)
+    external = media.get("external")
+    if isinstance(external, dict):
+        record = _fx_media_item(external, external=True)
+        if record:
+            items.append(record)
+    return items
+
+
+def _fx_status_record(status: Any) -> dict[str, Any] | None:
+    if not isinstance(status, dict):
+        return None
+    if status.get("type") not in {None, "status"}:
+        return None
+    tweet_id = status.get("id")
+    if not isinstance(tweet_id, str) or not tweet_id:
+        return None
+    raw_author = status.get("author")
+    author = raw_author if isinstance(raw_author, dict) else {}
+    user = None
+    if author:
+        user = {
+            "id": author.get("id"),
+            "name": author.get("name"),
+            "username": author.get("screen_name"),
+        }
+    url = status.get("url")
+    if not isinstance(url, str) or not url:
+        username = user.get("username") if user else None
+        url = (
+            f"https://x.com/{username}/status/{tweet_id}"
+            if username
+            else f"https://x.com/i/web/status/{tweet_id}"
+        )
+    record: dict[str, Any] = {
+        "type": "tweet",
+        "id": tweet_id,
+        "url": url,
+        "text": status.get("text"),
+        "created_at": status.get("created_at"),
+        "lang": status.get("lang"),
+        "likes": status.get("likes"),
+        "reposts": status.get("reposts"),
+        "replies": status.get("replies"),
+        "quotes": status.get("quotes"),
+        "bookmarks": status.get("bookmarks"),
+        "user": user,
+    }
+    urls = _fx_urls(status)
+    if urls:
+        record["urls"] = urls
+    media = _fx_media_items(status.get("media"))
+    if media:
+        record["media"] = media
+    views = status.get("views")
+    if views is not None and not isinstance(views, bool):
+        try:
+            record["views"] = int(views)
+        except (TypeError, ValueError):
+            pass
+    replying_to = status.get("replying_to")
+    if isinstance(replying_to, dict):
+        parent_id = replying_to.get("status")
+        parent_user = replying_to.get("screen_name")
+        if parent_id or parent_user:
+            record["in_reply_to"] = {"id": parent_id, "username": parent_user}
+    quote = status.get("quote")
+    if isinstance(quote, dict):
+        nested = _fx_status_record(quote)
+        if nested:
+            record["quoted"] = nested
+    return record
+
+
+def parse_fxtwitter_thread_response(payload: Any, tweet_id: str) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ProviderHttpError("x", 0, "unexpected FxTwitter response")
+    code = payload.get("code")
+    if code is not None:
+        try:
+            code_int = int(code)
+        except (TypeError, ValueError):
+            code_int = 0
+        if code_int != 200:
+            raise ProviderHttpError(
+                "x",
+                code_int,
+                str(payload.get("message") or "FxTwitter request failed"),
+            )
+    raw_status = payload.get("status")
+    focal = _fx_status_record(raw_status)
+    if focal is None:
+        if isinstance(raw_status, dict) and raw_status.get("type") == "tombstone":
+            reason = (
+                raw_status.get("message")
+                or raw_status.get("reason")
+                or "unavailable"
+            )
+            raise ProviderHttpError("x", 404, f"tweet unavailable: {reason}")
+        raise ProviderHttpError("x", 404, f"tweet {tweet_id} not found")
+    thread: list[dict[str, Any]] = []
+    raw_thread = payload.get("thread")
+    if isinstance(raw_thread, list):
+        for raw in raw_thread:
+            record = _fx_status_record(raw)
+            if record and all(item.get("id") != record["id"] for item in thread):
+                thread.append(record)
+    replies: list[dict[str, Any]] = []
+    raw_replies = payload.get("replies")
+    if isinstance(raw_replies, list):
+        for raw in raw_replies:
+            record = _fx_status_record(raw)
+            if (
+                record
+                and record["id"] != tweet_id
+                and all(item.get("id") != record["id"] for item in replies)
+            ):
+                replies.append(record)
+    bottom = None
+    raw_cursor = payload.get("cursor")
+    if isinstance(raw_cursor, dict):
+        value = raw_cursor.get("bottom")
+        if isinstance(value, str) and value:
+            bottom = value
     return {
         "provider": "x",
         "operation": "thread",
         "id": tweet_id,
-        "url": (focal or {}).get("url") or f"https://x.com/i/web/status/{tweet_id}",
+        "url": focal.get("url") or f"https://x.com/i/web/status/{tweet_id}",
         "tweet": focal,
+        "thread": thread,
         "replies": replies,
-        "cursor": cursors.get("Bottom") or cursors.get("ShowMore"),
-        "cursors": cursors or None,
+        "cursor": bottom,
+        "cursors": {"Bottom": bottom} if bottom else None,
     }
 
 
@@ -1020,42 +1226,23 @@ def search(
 def thread(
     target: str,
     *,
-    auth_token: str,
-    ct0: str,
     cursor: str | None = None,
     fields: list[str] | None = None,
-    origin: str = DEFAULT_ORIGIN,
+    origin: str = FXTWITTER_ORIGIN,
     transport: Transport | None = None,
     timeout: float = 60.0,
-    client: XClient | None = None,
-    clock: Callable[[], float] | None = None,
-    cache: dict[str, tuple[float, XClient]] | None = None,
-    environ: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     tweet_id = parse_tweet_ref(target)
-    session = client or bootstrap(
-        auth_token=auth_token,
-        ct0=ct0,
-        origin=origin,
+    request = build_fxtwitter_thread_request(
+        tweet_id, cursor=cursor, origin=origin
+    )
+    payload = execute_json(
+        request,
+        provider="x",
         transport=transport,
         timeout=timeout,
-        clock=clock,
-        cache=cache,
-        environ=environ,
     )
-    op_name = "TweetDetail"
-    query_id = _query_id(session.ops, op_name)
-    path = f"/i/api/graphql/{query_id}/TweetDetail"
-    tid = session.tx.generate_transaction_id("GET", path)
-    request = build_thread_request(
-        tweet_id,
-        auth_token=auth_token,
-        ct0=ct0,
-        query_id=query_id,
-        tid=tid,
-        cursor=cursor,
-        features=_features_for(session.ops.get(op_name)),
-        origin=origin,
+    return project_payload(
+        parse_fxtwitter_thread_response(payload, tweet_id),
+        fields,
     )
-    payload = _graphql_json(request, transport=transport, timeout=timeout)
-    return project_payload(parse_thread_response(payload, tweet_id), fields)

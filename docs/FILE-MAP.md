@@ -16,7 +16,7 @@ src/research_cli/providers/reddit.py     → POST /api/v1/access_token, GET /sea
 src/research_cli/providers/sploitus.py   → POST /search; GET /autocomplete; GET /exploit?id=; GET /cve/{id}; GET /product/{slug}[/page/N]; GET /latest[/page/N]; GET /
 src/research_cli/providers/exploitdb.py  → GET /search, GET /, GET /papers, GET /shellcodes, GET /google-hacking-database (XHR JSON); GET /exploits/{id}, /docs/{id}, /shellcodes/{id}, /ghdb/{id}, /raw/{id}, /download/{id}; GET /authors-ajax; GET /api/authorid/{id}
 src/research_cli/providers/malpedia.py   → guest GET /api/find|get|list (family, actor, yara, bib, misp, references, version); yara tlp/auto/after dumps; family yara zip. Sample zip helpers exist in-module, not CLI-wired.
-src/research_cli/providers/x.py          → GraphQL SearchTimeline / TweetDetail (cookie auth + generated x-client-transaction-id); ~1h origin-keyed bootstrap cache under RESEARCH_CLI_CACHE_DIR
+src/research_cli/providers/x.py          → GraphQL SearchTimeline (cookie auth + generated x-client-transaction-id; ~1h origin-keyed bootstrap cache under RESEARCH_CLI_CACHE_DIR) and no-auth threads/replies via api.fxtwitter.com /2/conversation
 src/research_cli/providers/x_transaction.py → homepage SVG + ondemand.s.js tid generator (stdlib)
 src/research_cli/providers/tgstat.py     → GET /search CSRF; POST /search/list (20/page, cap 1000); POST /search/mentions-chart; POST /search/export/xls; POST /search sources; catalogs; cookies TGSTAT_IDR/SIRK; download is Telegram session
 src/research_cli/providers/telegram.py   → Telethon user MTProto (not Bot API): contacts.search, getHistory, resolveUsername, checkChatInvite peek, get one message, download_media. No searchGlobal/searchPosts. Does not join.

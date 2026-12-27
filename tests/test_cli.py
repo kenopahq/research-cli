@@ -315,7 +315,6 @@ class MissingKeyTests(unittest.TestCase):
             (["reddit", "thread", "abc123"], "reddit"),
             (["reddit", "subreddit", "python"], "reddit"),
             (["x", "search", "q"], "x"),
-            (["x", "thread", "123"], "x"),
             (["telegram", "search", "q"], "tgstat"),
             (["telegram", "sources", "q"], "tgstat"),
             (["telegram", "mentions", "q"], "tgstat"),
@@ -342,9 +341,6 @@ class MissingKeyTests(unittest.TestCase):
         self.assertEqual(search.returncode, 2, search.stderr)
         self.assertIn("x", search.stderr.lower())
         self.assertIn("x_auth_token", search.stderr.lower())
-        thread = _run_module("x", "thread", "123")
-        self.assertEqual(thread.returncode, 2, thread.stderr)
-        self.assertIn("x_ct0", thread.stderr.lower())
 
     def test_subprocess_missing_tgstat_cookies(self) -> None:
         search = _run_module("telegram", "search", "q")
@@ -705,6 +701,22 @@ class FixtureServerCliTests(unittest.TestCase):
         self.assertEqual(set(payload["results"][0]), {"id", "url", "text"})
         self.assertEqual(payload["results"][0]["text"], X_TEXT)
         self.assertEqual(compact.stdout.count("\n"), 1)
+
+    def test_x_thread_needs_no_cookies(self) -> None:
+        env = _clean_env()
+        proc = _run_module(
+            "--base-url",
+            self.base,
+            "x",
+            "thread",
+            X_TWEET_ID,
+            env=env,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["operation"], "thread")
+        self.assertEqual(payload["tweet"]["text"], X_TEXT)
+        self.assertIn("replies", payload)
 
     def test_x_expired_cookies_exit_2(self) -> None:
         def send_401(_request):

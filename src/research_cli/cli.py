@@ -40,7 +40,8 @@ DESCRIPTION = (
     "scrape/search/map/papers, reddit search/thread/subreddit, sploitus "
     "exploit/hacktool search, exploit-db exploits/GHDB/papers/shellcodes, "
     "malpedia malware families/actors/YARA/bib/MISP (guest), x "
-    "(Twitter) search/thread via the logged-in web GraphQL client, and "
+    "(Twitter) search via the logged-in web GraphQL client and threads/replies "
+    "via the public FxTwitter API, and "
     "telegram post search plus user-session get/download (Telethon MTProto, "
     "not Bot API; does not join chats). Search cookies vs Telegram session "
     "errors name tgstat or telegram. Do not use MCP; run this CLI."
@@ -56,7 +57,7 @@ providers:
   sploitus      Sploitus exploit/hacktool search, CVE, product, latest (no API key)
   exploitdb     Exploit-DB search, latest, GHDB, papers, shellcodes (no API key)
   malpedia      Malpedia families, actors, YARA, bib, MISP, references (guest)
-  x             X (Twitter) post search and tweet threads (cookie session)
+  x             X (Twitter) post search (cookie session) and tweet threads (public FxTwitter API)
   telegram      Telegram posts (TGStat index) and user-session files (Telethon; no join)
   help          setup topics (install, keys)
 
@@ -214,14 +215,14 @@ Provider key map:
   exa           EXA_API_KEY
   firecrawl     FIRECRAWL_API_KEY
   reddit        REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET
-  x             X_AUTH_TOKEN and X_CT0 (browser `auth_token` and `ct0` cookies)
+  x             X_AUTH_TOKEN and X_CT0 (browser `auth_token` and `ct0` cookies) for `x search`; `x thread` uses the public api.fxtwitter.com API with no key.
   tgstat        TGSTAT_IDR (cookie tgstat_idrk) and TGSTAT_SIRK (cookie tgstat_sirk). Optional TGSTAT_CSRK, TGSTAT_SETTINGS. Used by `telegram search` / sources / mentions / export. Logged-in tgstat.com Premium-search, not Search API. Missing/dead cookies exit 2 and name **tgstat**.
   telegram      TELEGRAM_API_ID, TELEGRAM_API_HASH, TELEGRAM_SESSION. Used by `telegram login` / history / get / download. `telegram login` writes them plus `telegram.session` next to the env file. Later file commands reuse that session (no phone/code). Optional TELEGRAM_SESSION_FILE. Not a BotFather token. Missing/dead session exit 2 and name **telegram**.
   sploitus      none
   exploitdb     none
   malpedia      none (guest access)
 
-Missing brave, exa, firecrawl, reddit, x, tgstat, or telegram keys exit 2 and name the backend (tgstat vs telegram). Dead x/tgstat cookies and dead telegram sessions also exit 2; if those sessions are unset, skip that telegram command rather than blocking the other providers. Never commit keys, cookies, TELEGRAM_SESSION, TGSTAT_IDR, or TGSTAT_SIRK.
+Missing brave, exa, firecrawl, reddit, x (for `x search`), tgstat, or telegram keys exit 2 and name the backend (tgstat vs telegram). Dead x/tgstat cookies and dead telegram sessions also exit 2; if those sessions are unset, skip that telegram command rather than blocking the other providers. Never commit keys, cookies, TELEGRAM_SESSION, TGSTAT_IDR, or TGSTAT_SIRK.
 """,
 }
 HELP_TOPIC_ALIASES = {"installation": "install"}
@@ -896,12 +897,13 @@ def build_parser() -> argparse.ArgumentParser:
     mal_sub.add_parser("version", help="Malpedia catalog version", parents=[shared])
 
     x_p = sub.add_parser(
-        "x", help="X (Twitter) search and tweet threads (cookie session)"
+        "x",
+        help="X (Twitter) post search (cookie session) and tweet threads (public FxTwitter API)",
     )
     x_sub = x_p.add_subparsers(dest="operation", required=True)
     x_search = x_sub.add_parser(
         "search",
-        help="GraphQL SearchTimeline (Latest/Top/People/Photos)",
+        help="GraphQL SearchTimeline (Latest/Top/People/Photos; needs X cookies)",
         parents=[shared],
     )
     x_search.add_argument("query", help="Search terms (X operators like from:user work)")
@@ -924,7 +926,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     x_thread = x_sub.add_parser(
         "thread",
-        help="GraphQL TweetDetail for a tweet id or status URL",
+        help="Tweet thread + replies via public FxTwitter API (no login; tweet id or URL)",
         parents=[shared],
     )
     x_thread.add_argument(
@@ -1547,10 +1549,10 @@ def _dispatch_x(
     transport: Transport | None,
     timeout: float,
 ) -> dict[str, Any]:
-    auth_token, ct0 = require_x_credentials(environ)
-    origin = _origin(args, environ, x.DEFAULT_ORIGIN)
     fields = _csv(getattr(args, "fields", None))
     if args.operation == "search":
+        auth_token, ct0 = require_x_credentials(environ)
+        origin = _origin(args, environ, x.DEFAULT_ORIGIN)
         return x.search(
             args.query,
             auth_token=auth_token,
@@ -1565,16 +1567,14 @@ def _dispatch_x(
             environ=environ,
         )
     if args.operation == "thread":
+        origin = _origin(args, environ, x.FXTWITTER_ORIGIN)
         return x.thread(
             args.target,
-            auth_token=auth_token,
-            ct0=ct0,
             cursor=args.cursor,
             fields=fields,
             origin=origin,
             transport=transport,
             timeout=timeout,
-            environ=environ,
         )
     raise ValueError(f"unknown command: x {args.operation}")
 

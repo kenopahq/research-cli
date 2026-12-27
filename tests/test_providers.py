@@ -48,6 +48,7 @@ from fixtures import (  # noqa: E402
     FIRECRAWL_SEARCH_SNIPPET,
     FIRECRAWL_SEARCH_TITLE,
     FIRECRAWL_SEARCH_URL,
+    FX_CONVERSATION_PAYLOAD,
     PAPER_ID,
     PAPER_PASSAGE,
     PAPER_TITLE,
@@ -130,6 +131,12 @@ from fixtures import (  # noqa: E402
     MALPEDIA_ZIP,
     X_CURSOR,
     X_EXPANDED_URL,
+    X_FX_QUOTE_ID,
+    X_FX_QUOTE_TEXT,
+    X_FX_REPLY_ID,
+    X_FX_REPLY_TEXT,
+    X_FX_THREAD_ID,
+    X_FX_THREAD_TEXT,
     X_HOME_HTML,
     X_MEDIA_ALT,
     X_MEDIA_URL,
@@ -143,11 +150,9 @@ from fixtures import (  # noqa: E402
     X_RT_TEXT,
     X_RT_USER,
     X_TCO,
-    X_QUERY_DETAIL,
     X_QUERY_SEARCH,
     X_SEARCH_PAYLOAD,
     X_TEXT,
-    X_THREAD_PAYLOAD,
     X_TWEET_ID,
     X_TWEET_RESULT,
     X_VIDEO_URL,
@@ -1262,6 +1267,21 @@ class ProviderClientTests(unittest.TestCase):
             )
         self.assertIn("unknown product", str(product.exception))
 
+    def test_x_bootstrap_falls_back_to_root_when_home_is_blocked(self) -> None:
+        transport = ScriptedTransport(
+            HttpResponse(403, {}, b"<title>Just a moment...</title>"),
+            X_HOME_HTML,
+            X_ONDEMAND_JS,
+            X_MAIN_JS,
+            X_SEARCH_PAYLOAD,
+        )
+        out = x.search(
+            "q", auth_token="auth-fixture", ct0="ct0-fixture", transport=transport
+        )
+        paths = [urlparse(req.url).path for req in transport.requests]
+        self.assertEqual(paths[:2], ["/home", "/"])
+        self.assertEqual(out["results"][0]["id"], X_TWEET_ID)
+
     def test_x_parse_visibility_note_quoted_replies_and_refs(self) -> None:
         self.assertEqual(x.parse_tweet_ref(X_TWEET_ID), X_TWEET_ID)
         self.assertEqual(
@@ -1359,25 +1379,6 @@ class ProviderClientTests(unittest.TestCase):
             }
         )
         self.assertEqual(skipped["results"], [])
-        reply = copy.deepcopy(X_TWEET_RESULT)
-        reply["rest_id"] = "reply1"
-        reply["legacy"]["id_str"] = "reply1"
-        reply["legacy"]["full_text"] = "a reply"
-        thread_payload = copy.deepcopy(X_THREAD_PAYLOAD)
-        thread_payload["data"]["threaded_conversation_with_injections_v2"][
-            "timeline"
-        ]["instructions"][0]["entries"].insert(
-            1,
-            {
-                "entryId": "tweet-reply1",
-                "content": {"itemContent": {"tweet_results": {"result": reply}}},
-            },
-        )
-        thread = x.parse_thread_response(thread_payload, X_TWEET_ID)
-        self.assertEqual(thread["tweet"]["id"], X_TWEET_ID)
-        self.assertEqual(thread["tweet"]["type"], "tweet")
-        self.assertEqual(len(thread["replies"]), 1)
-        self.assertEqual(thread["replies"][0]["text"], "a reply")
         people = x.parse_search_response(
             {
                 "data": {
@@ -1426,30 +1427,96 @@ class ProviderClientTests(unittest.TestCase):
         self.assertEqual(people["results"][0]["url"], "https://x.com/github")
         self.assertEqual(people["results"][0]["bio"], "build software")
 
-    def test_x_thread_tweetdetail_and_url_parse(self) -> None:
-        transport = ScriptedTransport(
-            X_HOME_HTML, X_ONDEMAND_JS, X_MAIN_JS, X_THREAD_PAYLOAD
-        )
+    def test_x_thread_fxtwitter_conversation_and_url_parse(self) -> None:
+        transport = ScriptedTransport(FX_CONVERSATION_PAYLOAD)
         out = x.thread(
             f"https://x.com/{X_USER}/status/{X_TWEET_ID}",
-            auth_token="auth-fixture",
-            ct0="ct0-fixture",
             cursor="thread-page",
             transport=transport,
         )
-        gql = transport.requests[-1]
-        parsed = urlparse(gql.url)
-        self.assertEqual(parsed.path, f"/i/api/graphql/{X_QUERY_DETAIL}/TweetDetail")
-        qs = parse_qs(parsed.query)
-        variables = json.loads(qs["variables"][0])
-        self.assertEqual(variables["focalTweetId"], X_TWEET_ID)
-        self.assertEqual(variables["cursor"], "thread-page")
-        toggles = json.loads(qs["fieldToggles"][0])
-        self.assertTrue(toggles["withArticleRichContentState"])
+        req = transport.requests[-1]
+        parsed = urlparse(req.url)
+        self.assertEqual(req.method, "GET")
+        self.assertEqual(parsed.hostname, "api.fxtwitter.com")
+        self.assertEqual(parsed.path, f"/2/conversation/{X_TWEET_ID}")
+        self.assertEqual(parse_qs(parsed.query)["cursor"], ["thread-page"])
+        self.assertNotIn("Cookie", req.headers)
+        self.assertNotIn("Authorization", req.headers)
+        self.assertEqual(out["provider"], "x")
         self.assertEqual(out["operation"], "thread")
-        self.assertEqual(out["tweet"]["text"], X_TEXT)
         self.assertEqual(out["id"], X_TWEET_ID)
         self.assertEqual(out["cursor"], X_CURSOR)
+        self.assertEqual(out["cursors"], {"Bottom": X_CURSOR})
+        focal = out["tweet"]
+        self.assertEqual(focal["type"], "tweet")
+        self.assertEqual(focal["id"], X_TWEET_ID)
+        self.assertEqual(focal["text"], X_TEXT)
+        self.assertEqual(focal["user"]["username"], X_USER)
+        self.assertEqual(focal["likes"], 1)
+        self.assertEqual(focal["views"], X_VIEWS)
+        self.assertEqual(focal["urls"][0]["url"], X_TCO)
+        self.assertEqual(focal["urls"][0]["expanded_url"], X_EXPANDED_URL)
+        self.assertEqual(focal["media"][0]["url"], X_MEDIA_URL)
+        self.assertEqual(focal["media"][0]["alt"], X_MEDIA_ALT)
+        self.assertEqual(focal["media"][1]["video_url"], X_VIDEO_URL)
+        self.assertEqual(focal["in_reply_to"]["id"], X_REPLY_ID)
+        self.assertEqual(focal["in_reply_to"]["username"], X_REPLY_USER)
+        self.assertEqual(focal["quoted"]["id"], X_FX_QUOTE_ID)
+        self.assertEqual(focal["quoted"]["text"], X_FX_QUOTE_TEXT)
+        self.assertEqual(
+            [item["id"] for item in out["thread"]],
+            [X_TWEET_ID, X_FX_THREAD_ID],
+        )
+        self.assertEqual(out["thread"][1]["text"], X_FX_THREAD_TEXT)
+        self.assertEqual(len(out["replies"]), 1)
+        self.assertEqual(out["replies"][0]["id"], X_FX_REPLY_ID)
+        self.assertEqual(out["replies"][0]["text"], X_FX_REPLY_TEXT)
+
+    def test_x_thread_fields_projection_and_errors(self) -> None:
+        slim = x.thread(
+            X_TWEET_ID,
+            fields=["id", "url", "text"],
+            transport=ScriptedTransport(FX_CONVERSATION_PAYLOAD),
+        )
+        self.assertEqual(set(slim["tweet"]), {"id", "url", "text"})
+        self.assertEqual(set(slim["thread"][0]), {"id", "url", "text"})
+        self.assertEqual(set(slim["replies"][0]), {"id", "url", "text"})
+        with self.assertRaises(ProviderHttpError) as unavailable:
+            x.thread(
+                X_TWEET_ID,
+                transport=ScriptedTransport(
+                    HttpResponse(
+                        503,
+                        {},
+                        b'{"code":503,"message":"X/Twitter search is unavailable"}',
+                    )
+                ),
+            )
+        self.assertEqual(unavailable.exception.status, 503)
+        with self.assertRaises(ProviderHttpError) as tombstone:
+            x.parse_fxtwitter_thread_response(
+                {"code": 200, "status": {"type": "tombstone", "message": "deleted"}},
+                X_TWEET_ID,
+            )
+        self.assertEqual(tombstone.exception.status, 404)
+        self.assertIn("deleted", str(tombstone.exception))
+        with self.assertRaises(ProviderHttpError):
+            x.parse_fxtwitter_thread_response("not-a-dict", X_TWEET_ID)
+        with self.assertRaises(ProviderHttpError):
+            x.parse_fxtwitter_thread_response(
+                {"code": 503, "message": "unavailable"}, X_TWEET_ID
+            )
+        empty_media = {
+            "type": "status",
+            "id": "1",
+            "text": "x",
+            "media": {"external": {"type": "video", "url": "https://ext/v"}},
+        }
+        rec = x._fx_status_record(empty_media)
+        self.assertEqual(rec["media"][0]["video_url"], "https://ext/v")
+        self.assertEqual(
+            x.project_payload({"thread": None}, ["id"]), {"thread": None}
+        )
 
     def test_x_parse_retweet_wrapper_and_fields(self) -> None:
         parsed = x.parse_search_response(

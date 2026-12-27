@@ -69,6 +69,7 @@ Every push to `main` bumps **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional c
 | `research-cli malpedia yara ID` | `GET .../api/get/yara/{id}` | none |
 | `research-cli malpedia bib --family ID` | `GET .../api/get/bib/family/{id}` | none |
 | `research-cli x search QUERY` | X web GraphQL SearchTimeline | `X_AUTH_TOKEN` + `X_CT0` |
+| `research-cli x thread URL` | Public FxTwitter API `/2/conversation/{id}` | none |
 | `research-cli telegram search QUERY` | TGStat Premium-search `GET /search` + `POST /search/list` | `TGSTAT_IDR` + `TGSTAT_SIRK` (errors name **tgstat**) |
 | `research-cli telegram sources QUERY` | Premium-search mentioning channels | same |
 | `research-cli telegram mentions QUERY` | `POST /search/mentions-chart` | same |

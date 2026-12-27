@@ -609,8 +609,13 @@ X_REPLY_USER = "VoiceOfTheStar"
 X_RT_ID = "444555666"
 X_RT_TEXT = "original fixture post"
 X_RT_USER = "OrigPoster"
+X_FX_THREAD_ID = "fx-thread-2"
+X_FX_THREAD_TEXT = "Fixture thread follow-up"
+X_FX_REPLY_ID = "fx-reply-1"
+X_FX_REPLY_TEXT = "Fixture reply text"
+X_FX_QUOTE_ID = "fx-quote-1"
+X_FX_QUOTE_TEXT = "Fixture quoted post"
 X_QUERY_SEARCH = "hyPfJYJ_XAtDYoslQc-Rgg"
-X_QUERY_DETAIL = "XMOz5h24KAZ86qKffKTLdQ"
 X_ONDEMAND_HASH = "cafebabe"
 X_VERIFY_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v"
 
@@ -644,10 +649,6 @@ X_MAIN_JS = (
     + '",operationName:"SearchTimeline",operationType:"query",'
     'metadata:{featureSwitches:["rweb_video_screen_enabled",'
     '"responsive_web_graphql_timeline_navigation_enabled"]}}'
-    'e.exports={queryId:"'
-    + X_QUERY_DETAIL
-    + '",operationName:"TweetDetail",operationType:"query",'
-    'metadata:{featureSwitches:["rweb_video_screen_enabled"]}}'
 )
 X_TWEET_RESULT = {
     "__typename": "Tweet",
@@ -790,35 +791,107 @@ X_SEARCH_PAYLOAD = {
         }
     }
 }
-X_THREAD_PAYLOAD = {
-    "data": {
-        "threaded_conversation_with_injections_v2": {
-            "timeline": {
-                "instructions": [
-                    {
-                        "type": "TimelineAddEntries",
-                        "entries": [
-                            {
-                                "entryId": f"tweet-{X_TWEET_ID}",
-                                "content": {
-                                    "itemContent": {
-                                        "tweet_results": {"result": X_TWEET_RESULT}
-                                    }
-                                },
-                            },
-                            {
-                                "entryId": "cursor-bottom-1",
-                                "content": {
-                                    "cursorType": "Bottom",
-                                    "value": X_CURSOR,
-                                },
-                            },
-                        ]
-                    }
-                ]
+FX_AUTHOR = {
+    "type": "profile",
+    "id": "1",
+    "name": "Fixture User",
+    "screen_name": X_USER,
+}
+FX_QUOTE_STATUS = {
+    "type": "status",
+    "id": X_FX_QUOTE_ID,
+    "url": f"https://x.com/orig/status/{X_FX_QUOTE_ID}",
+    "text": X_FX_QUOTE_TEXT,
+    "author": {"type": "profile", "id": "9", "name": "Orig", "screen_name": "Orig"},
+}
+FX_FOCAL_STATUS = {
+    "type": "status",
+    "id": X_TWEET_ID,
+    "url": f"https://x.com/{X_USER}/status/{X_TWEET_ID}",
+    "text": X_TEXT,
+    "created_at": "Tue Jun 23 09:10:13 +0000 2026",
+    "lang": "en",
+    "likes": 1,
+    "reposts": 2,
+    "replies": 3,
+    "quotes": 4,
+    "bookmarks": 5,
+    "views": X_VIEWS,
+    "author": FX_AUTHOR,
+    "raw_text": {
+        "text": X_TEXT,
+        "display_text_range": [0, len(X_TEXT)],
+        "facets": [
+            {
+                "type": "url",
+                "indices": [0, 5],
+                "original": X_TCO,
+                "replacement": X_EXPANDED_URL,
+                "display": "github.com/openai/example",
             }
-        }
-    }
+        ],
+    },
+    "media": {
+        "all": [
+            {
+                "type": "photo",
+                "id": "fx-photo",
+                "url": X_MEDIA_URL,
+                "width": 10,
+                "height": 10,
+                "altText": X_MEDIA_ALT,
+            },
+            {
+                "type": "video",
+                "id": "fx-video",
+                "url": X_VIDEO_URL,
+                "thumbnail_url": X_MEDIA_URL,
+                "width": 10,
+                "height": 10,
+                "duration": 3,
+                "formats": [
+                    {
+                        "container": "mp4",
+                        "codec": "h264",
+                        "bitrate": 256000,
+                        "url": "https://video.twimg.com/ext_tw_video/low.mp4",
+                    },
+                    {
+                        "container": "mp4",
+                        "codec": "h264",
+                        "bitrate": 832000,
+                        "url": X_VIDEO_URL,
+                    },
+                ],
+            },
+        ]
+    },
+    "replying_to": {"screen_name": X_REPLY_USER, "status": X_REPLY_ID},
+    "quote": FX_QUOTE_STATUS,
+}
+FX_THREAD_STATUS = {
+    "type": "status",
+    "id": X_FX_THREAD_ID,
+    "url": f"https://x.com/{X_USER}/status/{X_FX_THREAD_ID}",
+    "text": X_FX_THREAD_TEXT,
+    "author": FX_AUTHOR,
+    "replying_to": {"screen_name": X_USER, "status": X_TWEET_ID},
+}
+FX_REPLY_STATUS = {
+    "type": "status",
+    "id": X_FX_REPLY_ID,
+    "url": f"https://x.com/replier/status/{X_FX_REPLY_ID}",
+    "text": X_FX_REPLY_TEXT,
+    "author": {"type": "profile", "id": "4", "name": "Replier", "screen_name": "replier"},
+    "replying_to": {"screen_name": X_USER, "status": X_TWEET_ID},
+}
+FX_CONVERSATION_PAYLOAD = {
+    "code": 200,
+    "status": FX_FOCAL_STATUS,
+    "thread": [FX_FOCAL_STATUS, FX_THREAD_STATUS],
+    "replies": [FX_REPLY_STATUS],
+    "author": FX_AUTHOR,
+    "cursor": {"bottom": X_CURSOR},
 }
 
 
@@ -1144,8 +1217,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
         if path.endswith("/SearchTimeline"):
             self._send(200, X_SEARCH_PAYLOAD)
             return
-        if path.endswith("/TweetDetail"):
-            self._send(200, X_THREAD_PAYLOAD)
+        if path.startswith("/2/conversation/"):
+            self._send(200, FX_CONVERSATION_PAYLOAD)
             return
         self._send(404, {"error": f"no fixture for GET {path}"})
 

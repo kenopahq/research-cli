@@ -4,7 +4,7 @@
 |------|-----|
 | Agent needs papers/web/scrape | Point at `skills/research-cli/SKILL.md` and the CLI — do not call vendor MCP servers |
 | Agent needs malware family/YARA | `research-cli malpedia search` then `family` / `yara` / `bib --family` / `references --url` (guest; sample zip not on CLI) |
-| Agent needs X/Twitter posts | `research-cli x search` then `x thread` (`X_AUTH_TOKEN` + `X_CT0`; never commit cookies) |
+| Agent needs X/Twitter posts | `research-cli x search` (`X_AUTH_TOKEN` + `X_CT0`; never commit cookies) then `x thread` (public FxTwitter API, no key) |
 | Agent needs Telegram posts | `telegram search --peer-type channel` then keep public `telegram.has_media` hits and `telegram download` **only** `telegram.target`. Or `telegram search --download DIR --media document`. Text posts: `telegram get`. Missing cookies error names **tgstat**; missing session names **telegram**. Do not join. |
 | Agent needs Telegram history/file on a known `@user` | `telegram login` once (`TELEGRAM_API_ID` + `TELEGRAM_API_HASH` + `TELEGRAM_SESSION`). Then `discover` / `history` / `download`. User account, not a bot; CLI does not join |
 | CVE/exploit/PoC also | Run sploitus **and** exploitdb (EDB is the OffSec primary; Sploitus is an index) |

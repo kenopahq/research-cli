@@ -56,7 +56,7 @@ Git pre-commit and prepare-commit-msg enforce MUST 1 and K3; `--no-verify` does 
 ### Always
 - Keep `skills/research-cli/SKILL.md` aligned with `build_parser()` and `keys.py`. Install steps live in `skills/research-cli/INSTALL.md` (skill links the raw GitHub URL — agents with no binary) and `research-cli help install` (same body). Key setup lives in `research-cli help keys`.
 - Run `PYTHONPATH=src python -m unittest discover -s tests -v` after CLI/skill changes (Telethon must be installed: `pip install -e .`)
-- JSON on stdout, errors on stderr; missing Brave/Exa/Firecrawl/Reddit/X/TGStat/Telegram keys exit 2 and name the backend (**tgstat** cookies vs **telegram** session). CLI command is `telegram …`. Sploitus, Exploit-DB, and Malpedia catalog/YARA need no key; never commit `X_AUTH_TOKEN` / `X_CT0` / `TELEGRAM_SESSION` / `TGSTAT_IDR` / `TGSTAT_SIRK`
+- JSON on stdout, errors on stderr; missing Brave/Exa/Firecrawl/Reddit/X (`x search`)/TGStat/Telegram keys exit 2 and name the backend (**tgstat** cookies vs **telegram** session). CLI command is `telegram …`. `x thread`, Sploitus, Exploit-DB, and Malpedia catalog/YARA need no key; never commit `X_AUTH_TOKEN` / `X_CT0` / `TELEGRAM_SESSION` / `TGSTAT_IDR` / `TGSTAT_SIRK`
 - Conventional commits on `main`; leave `__version__` to the release workflow
 - Publish with `gh release create <tag> --verify-tag` (tag is created in the `version` job)
 

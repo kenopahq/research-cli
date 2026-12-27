@@ -226,10 +226,8 @@ research-cli malpedia version
 
 ### x
 
-Logged-in X web GraphQL. Needs `X_AUTH_TOKEN` and `X_CT0` (browser `auth_token` + `ct0`). Guest search does not work. Dead cookies exit 2. Do not invent `x-client-transaction-id`.
-
-- `search` — `--product` `latest|top|people|media` (default `latest`). For news / “what’s going on”, `--product top`. `--count` default 20. `--cursor` pages. `from:user` operators work in the query.
-- `thread` — tweet id or `https://x.com/{user}/status/{id}` (twitter.com URLs work). `--cursor` pages.
+- `search` — logged-in X web GraphQL. Needs `X_AUTH_TOKEN` and `X_CT0` (browser `auth_token` + `ct0`). Guest search does not work. Dead cookies exit 2. Do not invent `x-client-transaction-id`. `--product` `latest|top|people|media` (default `latest`). For news / “what’s going on”, `--product top`. `--count` default 20. `--cursor` pages. `from:user` operators work in the query.
+- `thread` — public FxTwitter API (`api.fxtwitter.com/2/conversation/{id}`), **no X key or cookies**. Tweet id or `https://x.com/{user}/status/{id}` (twitter.com URLs work). Returns the focal `tweet`, full `thread` chain, and `replies`; `--cursor` pages replies.
 
 `--compact` minifies JSON (still valid). `--fields` comma list of result keys (`id,url,text,user,likes`, plus `urls`, `media`, `views`, `in_reply_to`, `retweet` when present).
 

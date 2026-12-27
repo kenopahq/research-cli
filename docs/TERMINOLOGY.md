@@ -18,7 +18,7 @@
 | sploitus | Guest site: SPA `POST /search` + HTML hubs (`/exploit`, `/cve`, `/product`, `/latest`) |
 | malpedia | Fraunhofer FKIE malware catalog: guest `GET /api/find|get|list|yara|bib|misp|references`; bulk `yara-dump` / `yara-after`; sample zip not on CLI |
 | exploitdb | Guest DataTables: `GET /search` with `X-Requested-With: XMLHttpRequest`; hubs `/exploits/{id}`, `/raw/{id}`, GHDB, papers, shellcodes |
-| x | Logged-in X web GraphQL: `GET /i/api/graphql/{queryId}/SearchTimeline` and `TweetDetail`; cookies `auth_token`+`ct0`; generated `x-client-transaction-id`; homepage+ondemand+main.js cached ~1h under `RESEARCH_CLI_CACHE_DIR` |
+| x | Search: logged-in X web GraphQL `GET /i/api/graphql/{queryId}/SearchTimeline`; cookies `auth_token`+`ct0`; generated `x-client-transaction-id`; homepage+ondemand+main.js cached ~1h under `RESEARCH_CLI_CACHE_DIR`. Content: public `api.fxtwitter.com/2/conversation/{id}` (no auth) for tweet threads/replies |
 | tgstat | Backend for `telegram search`: logged-in tgstat.com Premium-search `GET /search` CSRF + `POST /search/list`; cookies `TGSTAT_IDR`/`TGSTAT_SIRK`; 20/page, cap 1000. Errors name **tgstat**. |
 | telegram | CLI: `telegram search` (TGStat cookies) and `telegram get`/`download`/`history` (Telethon user session). Errors name tgstat vs telegram. Does not join chats |
 | SemVer | `src/research_cli/__init__.py` `__version__`; skill frontmatter `version:` must match; tags `vMAJOR.MINOR.PATCH`; `python scripts/semver.py next` |
