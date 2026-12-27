@@ -71,7 +71,7 @@ Git pre-commit and prepare-commit-msg enforce MUST 1 and K3; `--no-verify` does 
 - Commit `.env`, API keys, or fixture-server base URLs as production defaults
 - Re-implement request builders inside tests (drive shipped functions)
 - Hand-edit `__version__` on `main`, or `gh release create --target vX.Y.Z` (invalid `target_commitish`)
-- Re-add `macos-13` / `Darwin-x86_64` freeze (runner retired)
+- Re-add retired macOS runners (`macos-13`, `macos-14`) or the `Darwin-x86_64` freeze
 
 <!-- agent-kit:rules:begin -->
 The standing rules are in `tooling/agent-kit/rules.jsonl` (the kit's) and `tooling/agent-kit/repo-rules.jsonl` (this repository's): read both and follow every rule. This repository's agent maintains the second: it records the person's standing wishes there at once (K11). Foundry's reviewed path may change it too. Skills: `.agents/skills/INDEX.md`.

@@ -25,6 +25,6 @@ Source of truth: [`.github/workflows/release.yml`](../.github/workflows/release.
 | HEAD already at `vX.Y.Z` | no bump |
 | Preview | `python scripts/semver.py next` |
 
-**Artifacts** (self-update `asset_name()` must match): `research-cli-Darwin-arm64`, `research-cli-Linux-x86_64`, `research-cli-Linux-aarch64`, `research-cli-Windows-x86_64.exe`, `research-cli.pyz`. No Intel Mac binary (macos-13 retired; zipapp). Frozen/zipapp clients force-update from `/releases/latest` after each command.
+**Artifacts** (self-update `asset_name()` must match): `research-cli-Darwin-arm64`, `research-cli-Linux-x86_64`, `research-cli-Linux-aarch64`, `research-cli-Windows-x86_64.exe`, `research-cli.pyz`. No Intel Mac binary (macos-13 retired; zipapp). macOS arm64 freezes on `macos-15` (macos-14 retired). Frozen/zipapp clients force-update from `/releases/latest` after each command.
 
 CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) tests 3.11/3.12 and does **not** bump or publish.
