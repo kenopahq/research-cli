@@ -1,0 +1,8 @@
+During setup or upgrade diagnose only. Reply BLOCKED: PRODUCT for confirmed handwritten source or BLOCKED: UNKNOWN
+if uncertain. No tools, edits or prompt forwarding. Never trim, truncate, delete, rewrite or move K/R rules or
+touch their JSONL files. Never change thresholds, checks, exclusions or baselines to make a failure disappear.
+
+For separately authorized work only: confirm authorship, class, units, hard cap and split threshold against
+docs/QUALITY.md and the staged counts, and stop for the generator owner on generated output. Then follow
+tooling/agent-kit/prompts/SPLIT-FILE.prompt (its "Source code" line). A split that moves code unchanged needs no
+owner approval; any other change does. Never minify to fit. Afterwards retry /kit for setup or /kit upgrade for an upgrade.

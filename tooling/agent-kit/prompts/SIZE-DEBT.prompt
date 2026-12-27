@@ -1,0 +1,22 @@
+Pay down this repository's size debt, one file per commit, behavior-preserving only.
+
+During supervised setup or upgrade, diagnose only. Use the path and limit in the gate result.
+Reply with exactly one code: BLOCKED: GENERATED for generated or kit-owned output,
+BLOCKED: PRODUCT for repository product files, or BLOCKED: UNKNOWN if uncertain.
+The kit supplies the next action. Never forward this prompt or refactor files in the private clone. Stop there.
+The rest informs your diagnosis; it grants no tools, approval or scope.
+
+Only in separately authorized work in the original checkout:
+1. The procedure is tooling/agent-kit/prompts/SPLIT-FILE.prompt, the same one a refused commit names. A split that
+   moves text unchanged needs no owner approval; any other change to authored content does: get owner approval first.
+   Never trim, truncate, delete, rewrite or move K/R rules to fit a gate; preserve both JSONL files and their
+   validation. Check rule accounting first; if uncertain stop for the owner.
+2. Start with the refused path, even if there is no baseline. For full setup, list every entry of
+   quality/size-baseline.json, worst over the hard maximum first, and take one file at a time.
+3. Shrink an existing baseline entry to the new counts or retire it once compliant. Never raise a count and never add
+   an entry. Respect the owner's restrictions: regenerating or emptying the baseline is theirs to authorize.
+4. Leave a file alone if it needs a behaviour change, overlaps uncommitted work, belongs to a submodule,
+   or is outside the authorized scope. Name the blocker and what would unblock it.
+5. After both gates pass and the fix lands, retry /kit for setup or /kit upgrade for an upgrade. Report before/after
+   counts, moved concerns, reviews, checks and outstanding paths. Full setup remains incomplete while any baseline
+   debt remains. An empty baseline alone does not prove setup complete.

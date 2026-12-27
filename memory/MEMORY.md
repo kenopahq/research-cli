@@ -31,3 +31,17 @@ _None yet._
 - Chat transcripts or daily logs (those belong in `daily/`)
 - Commands already in AGENTS.md
 - Unverified guesses
+
+<!-- agent-kit:repository-index:begin -->
+- [AGENTS.md](AGENTS.md)
+- [NOTES.md](NOTES.md)
+- [RUNBOOK.md](RUNBOOK.md)
+- [STEERS.md](STEERS.md)
+- [HISTORY.md](HISTORY.md)
+- [LESSONS.md](LESSONS.md)
+- [DECISIONS.md](DECISIONS.md)
+- [Daily evidence](daily/)
+- [Lesson files](lessons/)
+- [Patterns](patterns/)
+- [Templates](templates/)
+<!-- agent-kit:repository-index:end -->
