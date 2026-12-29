@@ -158,7 +158,9 @@ def validate(tree, path, module=None, current=False, project=None):
         keys = ["Branch", "Revision", "Owner"] + (["Child-revision"] if module else [])
         matched |= all(fields[key] == expected[key] for key in keys)
     if current and not matched:
-        errors.append(f"{path}: context does not match current parent checkout/child snapshot")
+        hint = ("; detached checkout: leave inherited evidence with its owner or append a separate current context"
+                if expected["Branch"] == "detached" else "")
+        errors.append(f"{path}: context does not match current parent checkout/child snapshot{hint}")
     if not owned:
         errors.append(f"{path}: missing owning repository/project/integration context")
     return errors
@@ -166,6 +168,10 @@ def validate(tree, path, module=None, current=False, project=None):
 
 def entry_tag(tree):
     fields = dict(line.split(": ", 1) for line in render(tree).splitlines() if ": " in line)
+    return tag_for(fields)
+
+
+def tag_for(fields):
     return f"[branch: {quote(fields['Branch'], safe='/._-')}] [rev: {fields['Revision'][:12]}]"
 
 
@@ -218,13 +224,11 @@ def validate_tags(tree, path):
     return errors
 
 
-def reviewed(tree, path, marker):
-    """A review declaration belongs to this changed checkout evidence, not yesterday's branch."""
-    expected = f"- {entry_tag(tree)} {marker}"
-    before, after = tree.before(path).splitlines(), tree.read(path).splitlines()
-    return any(line.strip() == expected
-               for op, _, _, start, end in difflib.SequenceMatcher(a=before, b=after, autojunk=False).get_opcodes()
-               if op in {"insert", "replace"} for line in after[start:end])
+def reviewed(tree, path, marker, module=None, project=None):
+    """An inherited review is not new even if a builder started at the same detached HEAD."""
+    fields, fresh_lines = kit.names("daily_context_blocks", "fields fresh_lines")
+    current = fields(render(tree, module, project))
+    return f"- {tag_for(current)} {marker}" in fresh_lines(tree, path, tree.read(path), current)
 
 
 def no_evidence(tree, scope, base, day):
