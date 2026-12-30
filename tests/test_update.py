@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -169,6 +171,81 @@ class ReplaceTests(unittest.TestCase):
                 timeout=5,
             )
         )
+
+
+@unittest.skipIf(os.name == "nt", "Windows skips the executable holder checks")
+class OnefileUpdateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.target = self.dir / "research-cli"
+        self.own = {os.getpid(), os.getppid()}
+        self.home = str(self.dir / "_MEI123456")
+        self.enterContext(patch.object(sys, "executable", str(self.target)))
+        self.enterContext(patch.dict(os.environ, {
+            "_PYI_APPLICATION_HOME_DIR": self.home,
+            "_PYI_PARENT_PROCESS_LEVEL": "1",
+        }))
+
+    def _freeze(self) -> None:
+        self.enterContext(patch.object(sys, "frozen", True, create=True))
+        self.enterContext(patch.object(sys, "_MEIPASS", self.home, create=True))
+
+    def test_only_the_onefile_launcher_is_ignored_at_both_checks(self) -> None:
+        self._freeze()
+        self.enterContext(patch("research_cli.update.pid_is_running", return_value=False))
+        name = "research-cli-Linux-x86_64"
+        url = f"https://github.com/download/{name}"
+        release = _release("v0.15.1", [_asset(name, url, b"new")])
+        transport = MapTransport(
+            {LATEST_API: _json_response(release), url: HttpResponse(200, {}, b"new")}
+        )
+        other = max(self.own) + 1
+        busy = self.own | {other}
+        background = {WAIT_PID_ENV: str(other)}
+        for case, env, scans, status in (
+            ("explicit", {}, [self.own, self.own], "updated"),
+            ("automatic", background, [self.own, self.own], "updated"),
+            ("busy before lock", {}, [busy], "busy"),
+            ("busy under lock", background, [self.own, busy], "busy"),
+        ):
+            with self.subTest(case=case):
+                self.target.write_bytes(b"old")
+                holders = Mock(side_effect=scans)
+                payload = run_self_update(
+                    environ={"RESEARCH_CLI_CACHE_DIR": str(self.dir), **env},
+                    transport=transport,
+                    install=Install("frozen", self.target, "Linux", "x86_64"),
+                    current_version="0.14.2",
+                    holders=holders,
+                    hold_timeout=0.0,
+                )
+                self.assertEqual(payload["status"], status)
+                self.assertEqual(holders.call_count, len(scans))
+                expected = b"new" if status == "updated" else b"old"
+                self.assertEqual(self.target.read_bytes(), expected)
+
+    def _assert_parent_blocks(self) -> None:
+        self.assertFalse(
+            wait_until_replace_safe(self.target, holders=lambda _p: self.own, timeout=0.0)
+        )
+
+    def test_inherited_environment_does_not_exempt_a_normal_parent(self) -> None:
+        self._assert_parent_blocks()
+
+    def test_onedir_parent_is_not_a_onefile_launcher(self) -> None:
+        self._freeze()
+        del os.environ["_PYI_APPLICATION_HOME_DIR"]
+        self._assert_parent_blocks()
+
+    def test_frozen_worker_cannot_ignore_its_parent(self) -> None:
+        self._freeze()
+        os.environ["_PYI_PARENT_PROCESS_LEVEL"] = "2"
+        self._assert_parent_blocks()
+
+    def test_other_executable_cannot_ignore_its_parent(self) -> None:
+        self._freeze()
+        self.target = self.dir / "another-binary"
+        self._assert_parent_blocks()
 
 
 class SelfUpdateTests(unittest.TestCase):

@@ -458,15 +458,25 @@ def wait_until_replace_safe(
     sleeper: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.time,
 ) -> bool:
-    """True when no other process has the binary open (or Windows, where we skip)."""
+    """True when no other instance has the binary open (or Windows, where we skip)."""
     if os.name == "nt":
         return True
-    me = os.getpid() if self_pid is None else self_pid
+    own_pids = {os.getpid() if self_pid is None else self_pid}
+    # PyInstaller's onefile launcher holds the binary until its main child exits.
+    # Onedir builds lack the extraction home, and workers run at a different level.
+    home = getattr(sys, "_MEIPASS", None)
+    if (
+        getattr(sys, "frozen", False)
+        and home
+        and os.environ.get("_PYI_APPLICATION_HOME_DIR") == home
+        and os.environ.get("_PYI_PARENT_PROCESS_LEVEL") == "1"
+        and target.resolve() == Path(sys.executable).resolve()
+    ):
+        own_pids.add(os.getppid())
     list_holders = holders or pids_holding_executable
     deadline = clock() + timeout
     while True:
-        others = {pid for pid in list_holders(target) if pid != me}
-        if not others:
+        if list_holders(target).issubset(own_pids):
             return True
         if clock() >= deadline:
             return False
