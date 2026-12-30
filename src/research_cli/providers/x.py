@@ -819,10 +819,61 @@ def _user_record(result: Any) -> dict[str, Any] | None:
     }
 
 
-def _walk_entries(node: Any, tweets: list[dict[str, Any]], cursors: dict[str, str]) -> None:
+def _public_user(user: Any) -> bool:
+    if not isinstance(user, dict) or user.get("__typename", "User") != "User":
+        return False
+    # GraphQL has returned both legacy.protected and privacy.protected. A
+    # missing flag, a non-boolean value or disagreeing versions are not public.
+    flags = [
+        obj["protected"]
+        for obj in (user, user.get("legacy"), user.get("privacy"), user.get("core"))
+        if isinstance(obj, dict) and "protected" in obj
+    ]
+    return bool(flags) and all(flag is False for flag in flags)
+
+
+def _public_tweet(tweet: Any) -> bool:
+    # Do not unwrap visibility gates. The authenticated timeline can include
+    # restricted posts even when the author has a public profile.
+    if not isinstance(tweet, dict) or tweet.get("__typename", "Tweet") != "Tweet":
+        return False
+    core, legacy = tweet.get("core"), tweet.get("legacy", {})
+    if not isinstance(core, dict) or not isinstance(legacy, dict):
+        return False
+    users = core.get("user_results")
+    if not isinstance(users, dict) or not _public_user(users.get("result")):
+        return False
+    if any(obj.get("protected", False) is not False for obj in (tweet, legacy)):
+        return False
+    if any(tweet.get(key) for key in (
+        "trusted_friends_info_result", "exclusive_tweet_author_results", "limitedActionResults",
+    )):
+        return False
+    # A retweet can repeat the original in full_text. Reject the entire item
+    # rather than stripping the nested object after normalization/projection.
+    for kind in ("quoted_status", "retweeted_status"):
+        nested = []
+        for obj in (tweet, legacy):
+            if kind in obj:
+                nested.append(obj[kind])
+            if kind + "_result" in obj:
+                wrapper = obj[kind + "_result"]
+                nested.append(wrapper.get("result") if isinstance(wrapper, dict) else None)
+        if not nested and (legacy.get(kind + "_id_str") or (
+            kind == "quoted_status" and legacy.get("is_quote_status")
+        )):
+            return False
+        if not all(_public_tweet(item) for item in nested):
+            return False
+    return True
+
+
+def _walk_entries(
+    node: Any, tweets: list[dict[str, Any]], cursors: dict[str, str], public_only: bool = False,
+) -> None:
     if isinstance(node, list):
         for item in node:
-            _walk_entries(item, tweets, cursors)
+            _walk_entries(item, tweets, cursors, public_only)
         return
     if not isinstance(node, dict):
         return
@@ -831,18 +882,21 @@ def _walk_entries(node: Any, tweets: list[dict[str, Any]], cursors: dict[str, st
         cursors[str(cursor_type)] = node["value"]
     tweet_results = node.get("tweet_results")
     if isinstance(tweet_results, dict) and "result" in tweet_results:
-        record = _tweet_record(tweet_results.get("result"))
+        tweet = tweet_results["result"]
+        record = _tweet_record(tweet) if not public_only or _public_tweet(tweet) else None
         if record and all(item.get("id") != record["id"] for item in tweets):
             tweets.append(record)
     if node.get("itemType") == "TimelineUser":
-        record = _user_record((node.get("user_results") or {}).get("result"))
+        users = node.get("user_results")
+        user = users.get("result") if isinstance(users, dict) else None
+        record = _user_record(user) if not public_only or _public_user(user) else None
         if record and all(item.get("id") != record["id"] for item in tweets):
             tweets.append(record)
     for key, value in node.items():
         if key in {"tweet_results", "user_results"}:
             continue
         if isinstance(value, (dict, list)):
-            _walk_entries(value, tweets, cursors)
+            _walk_entries(value, tweets, cursors, public_only)
 
 
 def _timeline_root(payload: Any) -> Any:
@@ -862,10 +916,10 @@ def _timeline_root(payload: Any) -> Any:
     return data
 
 
-def parse_timeline(payload: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
+def parse_timeline(payload: Any, *, public_only: bool = False) -> tuple[list[dict[str, Any]], dict[str, str]]:
     tweets: list[dict[str, Any]] = []
     cursors: dict[str, str] = {}
-    _walk_entries(_timeline_root(payload), tweets, cursors)
+    _walk_entries(_timeline_root(payload), tweets, cursors, public_only)
     return tweets, cursors
 
 
@@ -898,8 +952,8 @@ def project_payload(payload: dict[str, Any], fields: list[str] | None) -> dict[s
     return out
 
 
-def parse_search_response(payload: Any) -> dict[str, Any]:
-    tweets, cursors = parse_timeline(payload)
+def parse_search_response(payload: Any, *, public_only: bool = False) -> dict[str, Any]:
+    tweets, cursors = parse_timeline(payload, public_only=public_only)
     return {
         "provider": "x",
         "operation": "search",
@@ -1179,6 +1233,7 @@ def search(
     product: str = "latest",
     cursor: str | None = None,
     fields: list[str] | None = None,
+    public_only: bool = False,
     origin: str = DEFAULT_ORIGIN,
     transport: Transport | None = None,
     timeout: float = 60.0,
@@ -1217,7 +1272,7 @@ def search(
         origin=origin,
     )
     payload = _graphql_json(request, transport=transport, timeout=timeout)
-    out = parse_search_response(payload)
+    out = parse_search_response(payload, public_only=public_only)
     out["query"] = needle
     out["product"] = _product_name(product)
     return project_payload(out, fields)

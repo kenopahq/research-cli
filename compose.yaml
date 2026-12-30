@@ -1,0 +1,33 @@
+services:
+  research-api:
+    image: ${RESEARCH_API_IMAGE:?Set RESEARCH_API_IMAGE to the private image reference}
+    user: "10001:10001"
+    ports: ["127.0.0.1:8787:8080"]
+    secrets: [research_callers]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 2.0
+    mem_limit: 1g
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client, json, sys;
+          c = http.client.HTTPConnection('127.0.0.1', 8080, timeout=2);
+          c.request('GET', '/healthz');
+          r = c.getresponse();
+          sys.exit(0 if r.status == 200 and json.load(r) == {'ok': True} else 1)
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+secrets:
+  research_callers:
+    file: ${RESEARCH_CALLERS_FILE:?Set RESEARCH_CALLERS_FILE to the caller configuration path}

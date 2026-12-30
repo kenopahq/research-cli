@@ -15,6 +15,7 @@ import os
 import re
 from datetime import datetime, timezone
 from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import URLError
@@ -412,9 +413,110 @@ def extract_csrf(html: str) -> str:
     return (match.group(1) or match.group(2) or "").strip()
 
 
-def parse_post_html(chunk: str) -> dict[str, Any] | None:
+_RESERVED_ROUTES = {
+    "addemoji", "addlist", "addstickers", "addtheme", "boost", "confirmphone", "contact",
+    "giftcode", "invoice", "joinchat", "login", "proxy", "setlanguage", "share", "socks",
+}
+
+
+def public_username(value: object) -> bool:
+    """Accept only unambiguous channel names, not service routes or invite links."""
+    return (isinstance(value, str) and value.lower() not in _RESERVED_ROUTES and "__" not in value
+            and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]", value) is not None)
+
+
+class _PublicCard(HTMLParser):
+    """Use only links in the card's own header, never links in post text."""
+
+    _LINK = re.compile(
+        r"(?:https?://(?:ttttt\.me|t\.me|telegram\.me)/|"
+        r"(?:https?://(?:www\.)?tgstat\.(?:com|ru))?/(?:[a-z]{2}/)?(?:channel|chat)/@)"
+        r"([a-z][a-z0-9_]{2,31})(?:/([1-9][0-9]{0,9}))?/?", re.I | re.ASCII,
+    )
+
+    def __init__(self, *, source: bool):
+        super().__init__()
+        self.source = source
+        self.depth = 0
+        self.header = False
+        self.saw_header = False
+        self.end: tuple[int, int] | None = None
+        self.username = ""
+        self.message_id = ""
+
+    def handle_starttag(self, tag, attrs):
+        if self.end is not None:
+            return
+        attr = dict(attrs)
+        classes = set((attr.get("class") or "").lower().split())
+        if len(attr) != len(attrs) or classes & {"deleted", "private"}:
+            raise ValueError
+        if tag == "div":
+            self.depth += 1
+            if self.depth == 1:
+                if ("channel-source-item" if self.source else "post-container") not in classes:
+                    raise ValueError
+                self.header = self.source
+            elif classes & {"post-container", "channel-source-item"}:
+                raise ValueError
+            elif "post-header" in classes:
+                if self.source or self.depth != 2 or self.saw_header:
+                    raise ValueError
+                self.header = self.saw_header = True
+            elif (self.header or not self.saw_header) and classes & {"post-body", "post-text"}:
+                raise ValueError
+        if self.header and tag == "a" and "href" in attr:
+            match = self._LINK.fullmatch(attr["href"] or "")
+            if not match or not public_username(match[1]):
+                raise ValueError
+            if self.username and self.username.lower() != match[1].lower():
+                raise ValueError
+            self.username = match[1]
+            if match[2]:
+                if self.source or int(match[2]) >= 2**31 or self.message_id not in ("", match[2]):
+                    raise ValueError
+                self.message_id = match[2]
+
+    def handle_endtag(self, tag):
+        if tag == "div" and self.end is None:
+            self.depth -= 1
+            if self.depth == 1 and not self.source:
+                self.header = False
+            if self.depth == 0:
+                self.end = self.getpos()
+
+    @classmethod
+    def parse(cls, chunk: str, *, source: bool = False) -> tuple[str, str] | None:
+        card = cls(source=source)
+        try:
+            card.feed(chunk)
+            card.close()
+        except ValueError:
+            return None
+        if card.end is None or not card.username or not (source or card.message_id):
+            return None
+        # Bound all later regex extractions to the verified card. The supplied
+        # chunk may also contain neighboring markup with its own text or images.
+        line, column = card.end
+        start = 0
+        for _ in range(line - 1):
+            start = chunk.index("\n", start) + 1
+        target = card.username if source else f"https://t.me/{card.username}/{card.message_id}"
+        return target, chunk[:start + column]
+
+
+def parse_post_html(chunk: str, *, public_only: bool = False) -> dict[str, Any] | None:
+    if public_only:
+        card = _PublicCard.parse(chunk)
+        if not card:
+            return None
+        target, chunk = card
+        tme = _TME_RE.fullmatch(target)
+        if not tme:
+            return None
+    else:
+        tme = _TME_RE.search(chunk)
     ident_match = re.search(r'id="post-(\d+)"', chunk, re.I)
-    tme = _TME_RE.search(chunk)
     text_match = _POST_TEXT_RE.search(chunk)
     if not ident_match and not tme and not text_match:
         return None
@@ -500,7 +602,7 @@ def parse_post_html(chunk: str) -> dict[str, Any] | None:
     return _attach_telegram(record)
 
 
-def parse_posts(html: str) -> list[dict[str, Any]]:
+def parse_posts(html: str, *, public_only: bool = False) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
     for match in re.finditer(
@@ -508,21 +610,21 @@ def parse_posts(html: str) -> list[dict[str, Any]]:
         html or "",
         re.I,
     ):
-        parsed = parse_post_html(match.group(0))
-        if not parsed:
+        parsed = parse_post_html(match.group(0), public_only=public_only)
+        if not parsed or (public_only and parsed.get("deleted")):
             continue
         key = str(parsed.get("url") or parsed.get("id"))
         if key in seen:
             continue
         seen.add(key)
         results.append(parsed)
-    if results:
+    if results or public_only:
         return results
     parsed = parse_post_html(html or "")
     return [parsed] if parsed else []
 
 
-def parse_sources(html: str) -> list[dict[str, Any]]:
+def parse_sources(html: str, *, public_only: bool = False) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
     for match in _SOURCE_OPEN_RE.finditer(html or ""):
@@ -533,14 +635,21 @@ def parse_sources(html: str) -> list[dict[str, Any]]:
         channel_id = ident.group(1)
         if channel_id in seen:
             continue
-        seen.add(channel_id)
         freq = re.search(r'data-freq="(\d+)"', tag)
         members = re.search(r'data-members="(\d+)"', tag)
         chunk = (html or "")[match.start() : match.start() + 2000]
+        if public_only:
+            card = _PublicCard.parse(chunk, source=True)
+            if not card:
+                continue
+            username, chunk = card
+        else:
+            user = _CHANNEL_RE.search(chunk)
+            username = user.group(1) if user else None
+        seen.add(channel_id)
         title_match = re.search(
             r'class="[^"]*text-body[^"]*"[^>]*>(.*?)</div>', chunk, re.I | re.S
         )
-        user = _CHANNEL_RE.search(chunk)
         record: dict[str, Any] = {"id": int(channel_id)}
         if freq:
             record["freq"] = int(freq.group(1))
@@ -550,8 +659,8 @@ def parse_sources(html: str) -> list[dict[str, Any]]:
             title = _plain(title_match.group(1))
             if title:
                 record["title"] = title
-        if user:
-            record["username"] = user.group(1)
+        if username:
+            record["username"] = username
         results.append(record)
     return results
 
@@ -864,6 +973,7 @@ def search(
     source_sort: str = "members",
     forwards: str = "all",
     include_private: bool = False,
+    public_only: bool = False,
     origin: str = DEFAULT_ORIGIN,
     transport: Transport | None = None,
     timeout: float = 60.0,
@@ -912,6 +1022,8 @@ def search(
             timeout=timeout,
         )
         if status >= 500:
+            if public_only and cur == start_offset:
+                raise ProviderHttpError("tgstat", status, "search unavailable")
             truncated = True
             break
         payload = _json_payload(status, body)
@@ -919,8 +1031,9 @@ def search(
             raise ProviderHttpError(
                 "tgstat", status, str(payload.get("error") or "search failed")
             )
-        batch = parse_posts(str(payload.get("html") or ""))
-        if not batch:
+        batch = parse_posts(str(payload.get("html") or ""), public_only=public_only)
+        # A filtered page still has valid cap and pagination metadata.
+        if not batch and not public_only:
             break
         results.extend(batch)
         if payload.get("totalCount") is not None:
@@ -931,6 +1044,9 @@ def search(
             cur += PAGE_SIZE
             page += 1
         else:
+            if public_only and has_more and int(next_offset) < cur + PAGE_SIZE:
+                truncated = True
+                break
             cur = int(next_offset)
             page = int(payload.get("nextPage") or page + 1)
         if cur >= MAX_POSTS or not has_more:
@@ -1246,6 +1362,7 @@ def sources(
     query: str,
     *,
     cookie: str,
+    public_only: bool = False,
     origin: str = DEFAULT_ORIGIN,
     transport: Transport | None = None,
     timeout: float = 60.0,
@@ -1264,7 +1381,7 @@ def sources(
     html = body.decode("utf-8", errors="replace")
     if status >= 400:
         raise ProviderHttpError("tgstat", status, html[:500])
-    results = parse_sources(html)
+    results = parse_sources(html, public_only=public_only)
     return {
         "provider": "tgstat",
         "operation": "sources",

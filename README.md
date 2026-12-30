@@ -4,6 +4,8 @@ Agent-facing CLI that searches papers and the web by calling **BGPT**, **Brave S
 
 Agents should follow [`skills/research-cli/SKILL.md`](skills/research-cli/SKILL.md).
 
+For the private API and its two-file Python skill, see [Hosted Research CLI](docs/HOSTED.md).
+
 ## Install
 
 Binaries (no Python on the machine) from [Releases](https://github.com/ErcinDedeoglu/research-cli/releases):

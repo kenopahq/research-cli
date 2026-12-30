@@ -1,0 +1,36 @@
+name: Hosted pilot (no publication)
+
+on:
+  push:
+    branches: [feat/hosted-research-api]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate the client, API and provider fixtures in a clean build
+        run: docker build --file Dockerfile.checks --tag research-checks:${{ github.sha }} .
+      - name: Build the release image without registry credentials
+        run: docker build --build-arg REVISION="$GITHUB_SHA" --tag "research-api:$GITHUB_SHA" .
+      - name: Run the non-root image with no external network or real keys
+        run: |
+          set -euo pipefail
+          image="research-api:$GITHUB_SHA"
+          test "$(docker image inspect -f '{{json (index .Config.Labels "org.opencontainers.image.revision")}}' "$image")" = "\"$GITHUB_SHA\""
+          test "$(docker image inspect -f '{{.Config.User}}' "$image")" = '10001:10001'
+          python3 scripts/smoke-hosted.py "$image"
+      - name: Assemble the tested two-file skill
+        run: python3 -I -S scripts/bundle-hosted.py dist/research-cli-v1.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: research-cli-v1-${{ github.sha }}
+          path: dist/research-cli-v1.tar.gz
+          if-no-files-found: error
+          retention-days: 7

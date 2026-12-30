@@ -1604,6 +1604,7 @@ def _dispatch_x(
             product=args.product,
             cursor=args.cursor,
             fields=fields,
+            public_only=getattr(args, "_public_only", False),
             origin=origin,
             transport=transport,
             timeout=timeout,
@@ -1887,6 +1888,7 @@ def _dispatch_telegram_index(
         return tgstat.catalogs()
     cookie = require_tgstat_session(environ)
     filters = _tgstat_filter_kwargs(args)
+    public_only = getattr(args, "_public_only", False)
     if args.operation == "search":
         include_private = bool(getattr(args, "private", False))
         payload = tgstat.search(
@@ -1895,6 +1897,7 @@ def _dispatch_telegram_index(
             limit=args.limit,
             offset=args.offset,
             include_private=include_private,
+            public_only=public_only,
             origin=origin,
             transport=transport,
             timeout=timeout,
@@ -1921,7 +1924,12 @@ def _dispatch_telegram_index(
             if media:
                 kept = []
                 for hit in results:
-                    kind = (hit.get("telegram") or {}).get("media")
+                    tg = hit.get("telegram") or {}
+                    # Preserve a failed lookup even if it has no media type
+                    # and the requested filter removes the row from the JSON.
+                    if public_only and (tg.get("error") or tg.get("skipped")):
+                        args._enrichment_failed = True
+                    kind = tg.get("media")
                     if isinstance(kind, dict):
                         kind = kind.get("type")
                     if kind == media:
@@ -1933,6 +1941,7 @@ def _dispatch_telegram_index(
         return tgstat.sources(
             args.query,
             cookie=cookie,
+            public_only=public_only,
             origin=origin,
             transport=transport,
             timeout=timeout,

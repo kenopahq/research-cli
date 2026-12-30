@@ -3,6 +3,7 @@
 ## Chain
 
 - Up: `../../AGENTS.md`
+- Down: `hosted/AGENTS.md`
 - Down: `providers/AGENTS.md`
 
 ## Rules
