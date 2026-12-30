@@ -79,6 +79,7 @@ def history(folder, limit=20):
 
 
 STAGE = re.compile(r'\[([a-z][a-z0-9 -]{0,60})\] ')
+DIGEST_GROUPS = 30  # number supplied initially by the Host (evidence/work.js)
 
 
 def stage_of(directory, rows):
@@ -101,9 +102,17 @@ def stages(row, rows, staged):
                                             [s['stage'] for s in listed]]
     out = []
     for name in names:
-        verdict = next((s['verdict'] for s in listed if s['stage'] == name), 'not settled')
+        recorded = next((s for s in listed if s['stage'] == name), {})
         own = [r for r in rows if staged.get(r['id']) == name]
-        out.append({'stage': name, 'verdict': verdict, **spend(own), 'steps': len(own)})
+        stage = {'stage': name, 'verdict': recorded.get('verdict', 'not settled'), **spend(own), 'steps': len(own)}
+        coverage = recorded.get('coverage')
+        if name == 'propose' and isinstance(coverage, dict):
+            counts = {k: coverage.get(k) for k in ('shown', 'total', 'additional')}
+            if (all(type(v) is int and 0 <= v < 2**53 for v in counts.values()) and
+                    counts['shown'] == min(DIGEST_GROUPS, counts['total']) and
+                    counts['shown'] + counts['additional'] <= counts['total']):
+                stage['coverage'] = counts
+        out.append(stage)
     return out
 
 

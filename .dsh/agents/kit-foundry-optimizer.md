@@ -15,8 +15,9 @@ make this repository's work better and faster. Your brief names one stage:
   recurrence, one real failure or one clear request from the person is reason enough. An empty list is a valid answer.
 - `[<id> revise]`: a judge asked for fixes to one change you proposed. Make them and change nothing else.
 
-How to work: start from the corrections, failures and repeated work in the digest, read the few sessions, commits and
-files that matter, and stop reading when you know what to change. Prefer a skill for a repeatable procedure, an agent for
+How to work: start from the corrections, failures and repeated work in the digest. During proposal, check omitted work
+groups as the brief describes, within budget. A delegated start cites the launch result, not a worker's completed work.
+Read the sessions, commits and files that support each change. Prefer a skill for a repeatable procedure, an agent for
 work that needs its own context or tools. Each change stands alone and lands as its own commit. Say what happened in your
 own words and cite the event (`{session, seq}`) or commit (`{commit}`) that shows it.
 

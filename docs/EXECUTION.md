@@ -70,8 +70,21 @@ goal permissions.
 - Long-lived servers/watchers/tunnels the user asked for run in the background
   without a timeout; report the output path. Bounded readiness checks against
   a live server are the only shell-sleep exception; never use them to poll job
-  completion. A DeepSeek Harness Host restart ends every running background
-  job; rerun the ones still required.
+  completion.
+- If a DeepSeek Harness Host restart loses the job handle, the process state
+  is unknown. Before cleanup or a rerun, independently verify that the exact
+  process and its children have exited. Match the command, working directory
+  and start time, not just a PID. Check logs, artifacts and receipts against
+  the same run and revision. Never infer an exit code from a lost handle or a
+  progress log. Report missing results as unverified. If exit is uncertain,
+  leave the work in place. Otherwise rerun only a still-required check that
+  lacks a verified result and is safe to repeat.
+- If recursive cleanup is refused (for example, a nonempty clone or release
+  scratch), or the Host lost creation evidence, keep the directory intact.
+  Independent review cannot override a refusal or replace missing evidence.
+  Do not retry by other means, escalate or ask a person. Hand off the retained
+  path, reason, job, revision and available evidence. File a Kit challenge for
+  a wrong refusal or a missed unsafe action (K2).
 - Goals: before an idle wait for child agents, pause an active goal if
   authorized. Identify a wait pause as such, not as a user pause. If goal
   tools require explicit user permission, obtain it rather than override

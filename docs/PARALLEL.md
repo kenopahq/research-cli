@@ -110,6 +110,13 @@ commit` of theirs takes yours along, and one `reset --hard` drops everyone's wor
   clone's index. A file the trunk changed since is merged line by line; a conflicting
   edit refuses the carry and touches nothing.
 - **Commit only your own paths:** `git commit -m <msg> -- <paths>`.
+- **Patch handoff:** Prefer merging the builder's commit to preserve ancestry.
+  If you must transfer a raw patch, leave the detached builder's daily log with
+  the original commit. Never retag its review as yours. In the receiving checkout,
+  verify the patch and review Memory, Lessons and Decisions for each owner.
+  Only then run `python3 tooling/agent-kit/daily.py note --stream <stream> --reviewed --stage
+  --note "..."` in your own stream for the current parent. Cite the builder commit
+  and your checks. Run `tooling/agent-kit/check.sh --index` before committing.
 - **End every round landed:** commit and push what you wrote, or drop what only you
   wrote, or say in your final message why it stays (for example, the user has not asked
   to commit). Landed is judged by content: a squash or replayed landing counts.
@@ -120,7 +127,9 @@ commit` of theirs takes yours along, and one `reset --hard` drops everyone's wor
 - **Shared resources are claimed with a NOTICE,** not held by a person acting as the
   lock: say what you take (a shared test account, a shared environment, a heavy
   build) and say again when you give it back.
-- **Deletion and machine changes need the user's word.** Before dropping anything
+- **Nonrecursive deletion and machine changes need the user's word.** For recursive
+  cleanup follow K4 and `docs/EXECUTION.md` instead. Never ask a person or bypass
+  a refusal. Before dropping anything
   unpushed, back it up to a durable folder (not a temporary one). Delete only by literal
   paths you have checked.
 - **Settle with peers first.** Check the facts. Send gaps to the requester. Only the
