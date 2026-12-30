@@ -39,7 +39,11 @@ pip install -e .
 # or: PYTHONPATH=src python -m research_cli --help
 ```
 
-Every push to `main` bumps **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publishes a GitHub Release. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor). Frozen binaries and `research-cli.pyz` then force a self-update from that latest release **after** each ordinary command returns (detached, so search/scrape is not delayed). `research-cli --self-update` runs that updater in the foreground. `RESEARCH_CLI_NO_UPDATE=1` disables the background updater. pip installs are not replaced; `--self-update` prints a `pip install --upgrade` hint instead.
+Every push to `main` bumps **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publishes a GitHub Release. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor).
+
+Standalone binaries and `research-cli.pyz` check for a newer release **after** ordinary commands, including `--version`. Once the background update finishes, later invocations use the new file. `research-cli --self-update` runs the updater in the foreground. `RESEARCH_CLI_NO_UPDATE=1` disables background updates. For pip installs, `--self-update` prints an upgrade command instead.
+
+**Linux upgrades from v0.15.1 or earlier:** If the updater repeatedly reports `busy` with no other commands running, the old binary may be waiting on its own launcher. Close other copies and replace it once with the matching Linux binary from a [newer release](https://github.com/kenopahq/research-cli/releases/latest). Verify with `RESEARCH_CLI_NO_UPDATE=1 research-cli --version`.
 
 ## Local feedback preview
 

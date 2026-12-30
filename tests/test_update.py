@@ -237,6 +237,11 @@ class OnefileUpdateTests(unittest.TestCase):
         del os.environ["_PYI_APPLICATION_HOME_DIR"]
         self._assert_parent_blocks()
 
+    def test_mismatched_extraction_home_does_not_exempt_the_parent(self) -> None:
+        self._freeze()
+        os.environ["_PYI_APPLICATION_HOME_DIR"] = str(self.dir / "_MEI654321")
+        self._assert_parent_blocks()
+
     def test_frozen_worker_cannot_ignore_its_parent(self) -> None:
         self._freeze()
         os.environ["_PYI_PARENT_PROCESS_LEVEL"] = "2"
