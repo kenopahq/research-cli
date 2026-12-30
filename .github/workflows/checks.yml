@@ -1,0 +1,17 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  hosted:
+    # Opt in only after coordinating with the native release job, which advances main.
+    if: vars.RESEARCH_HOSTED_ENABLED == 'true'
+    uses: kenopahq/pipelines/.github/workflows/docker-ci.yml@f0d0308bd2cc9a274520a29e9cafc0e05caa98ea
+    with:
+      runner_labels: '["self-hosted","Linux","X64","docker"]'
+      dockerfile: Dockerfile.checks
