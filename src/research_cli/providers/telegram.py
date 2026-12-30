@@ -15,12 +15,13 @@ import os
 import platform
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 
 from research_cli import __version__
 from research_cli.errors import MissingKeyError, ProviderHttpError
@@ -44,6 +45,17 @@ FILE_MEDIA_TYPES = ("document", "photo", "video")
 _AT_RE = re.compile(r"^@?([A-Za-z0-9_]{3,})$")
 _TL: SimpleNamespace | None = None
 ClientFactory = Callable[..., Any]
+
+
+class MessagePolicy(NamedTuple):
+    """Opt-in restrictions shared by single and batch message reads."""
+
+    public_only: bool
+    download: Callable[[Any, Any, dict[str, Any], str], Awaitable[Path]]
+
+
+# asyncio.run and the batch tasks inherit the calling context, not other jobs'.
+message_policy: ContextVar[MessagePolicy | None] = ContextVar("message_policy", default=None)
 
 
 def _telethon() -> SimpleNamespace:
@@ -1245,7 +1257,16 @@ def _peers_for(peer: Any, msg: Any) -> dict[tuple[str, int], Any]:
 async def _load_message(
     client: Any, chat_parsed: dict[str, Any], message_id: int
 ) -> tuple[Any, Any]:
+    policy = message_policy.get()
+    if policy and policy.public_only and chat_parsed["kind"] != "username":
+        raise ProviderHttpError("telegram", 0, "public channel required")
     peer = await _input_peer(client, chat_parsed)
+    # A public username can resolve to a user. Never read a private dialog.
+    if policy and policy.public_only and not (
+        getattr(peer, "username", None)
+        and (getattr(peer, "broadcast", False) or getattr(peer, "megagroup", False))
+    ):
+        raise ProviderHttpError("telegram", 0, "public channel required")
     getter = getattr(client, "get_messages")
     msg = getter(peer, ids=int(message_id))
     if asyncio.iscoroutine(msg) or asyncio.isfuture(msg):
@@ -1339,14 +1360,18 @@ async def _download_record(
         if not media_is_file(media):
             raise ProviderHttpError("telegram", 0, "no media")
         filename = _media_filename(msg, int(message_id))
-        dest = _dest_path(output, filename)
-        created = not dest.exists()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        downloader = getattr(client, "download_media")
-        saved = downloader(msg, file=str(dest))
-        if asyncio.iscoroutine(saved) or asyncio.isfuture(saved):
-            saved = await saved
-        path = Path(str(saved or dest)).expanduser()
+        policy = message_policy.get()
+        if policy:
+            path = dest = await policy.download(client, msg, media, filename)
+        else:
+            dest = _dest_path(output, filename)
+            created = not dest.exists()
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            downloader = getattr(client, "download_media")
+            saved = downloader(msg, file=str(dest))
+            if asyncio.iscoroutine(saved) or asyncio.isfuture(saved):
+                saved = await saved
+            path = Path(str(saved or dest)).expanduser()
         size = path.stat().st_size if path.is_file() else None
         record = _stamp_known_chat(
             serialize_message(msg, _peers_for(peer, msg)),
