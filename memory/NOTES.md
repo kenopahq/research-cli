@@ -7,7 +7,7 @@ by the installer.
 
 ## Purpose and boundaries
 
-No verified facts recorded yet.
+The [feedback command](../src/research_cli/cli.py) runs before provider configuration and updates, even on invalid input. [Isolation tests](../tests/test_feedback.py) cover that boundary and distinguish a search for “feedback” from the command. [Checkout evidence](daily/2026-12-30/feedback-preview.md#context-4aff670906f8).
 
 ## Integration points
 

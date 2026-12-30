@@ -60,6 +60,23 @@ research-cli help keys
 
 `research-cli help` lists topics. `installation` is an alias of `install`.
 
+### feedback preview
+
+After **each use**, even after recovery or success, check for actionable feedback without waiting for a prompt. Keep the original result, even if feedback fails. Do not review the preview itself.
+
+- **Skip** routine authentication or setup, one-off mistakes, transient errors, duplicates without new evidence and uneventful successes. Make no feedback call for these.
+- Use `bug` for a reproducible defect, `failure` for a recurring failure, `instructions` for misleading guidance and `blocked` for a missing capability. Use `workaround` only for a proven, reusable fix; put the fix in `--actual`. Only a workaround may omit `--expected`.
+- For an efficiency improvement, say what succeeded and which extra steps a change would save. For a missing shortcut use `blocked` and start the title with `Improvement:`. Client 0.1.0 has no improvement type. If no type fits, show the sanitized suggestion as **unsent**; do not invent a failure.
+- Choose the affected subject, not the project where you noticed it. Only `--channel research-cli` is supported here, for this CLI and its guidance. If the subject is different or the preview is unavailable, show a sanitized summary as **unsent**. Never retry automatically.
+- Use a stable, single-line title (3–120 characters). Give concise synthetic summaries only (up to 20,000 characters per field; `--tried` is optional). Arguments can appear in process lists. Never include raw logs, prompts, diffs, personal data or secrets.
+
+Use the local action below. A preview validates input, sends nothing and files no issue. Only a separately authorized live adapter may deliver later. These examples are synthetic:
+
+```bash
+research-cli feedback preview --channel research-cli --type bug --title 'Export drops the header' --expected 'First row names each column' --actual 'First row contains data'
+research-cli feedback preview --channel research-cli --type blocked --title 'Improvement: Export selected rows' --expected 'Export only selected rows' --actual 'Export succeeded but unwanted rows had to be removed by hand'
+```
+
 ### bgpt
 
 Scientific papers (optional `BGPT_API_KEY`). One op: `search`. `--num-results` default 10. `--days-back` optional int. `--output-format` default `evidence`.

@@ -39,7 +39,11 @@ pip install -e .
 # or: PYTHONPATH=src python -m research_cli --help
 ```
 
-Every push to `main` bumps **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publishes a GitHub Release. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor). Frozen binaries and `research-cli.pyz` then force a self-update from that latest release **after** each command returns (detached, so search/scrape is not delayed). `research-cli --self-update` runs that updater in the foreground. `RESEARCH_CLI_NO_UPDATE=1` disables the background updater. pip installs are not replaced; `--self-update` prints a `pip install --upgrade` hint instead.
+Every push to `main` bumps **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publishes a GitHub Release. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor). Frozen binaries and `research-cli.pyz` then force a self-update from that latest release **after** each ordinary command returns (detached, so search/scrape is not delayed). `research-cli --self-update` runs that updater in the foreground. `RESEARCH_CLI_NO_UPDATE=1` disables the background updater. pip installs are not replaced; `--self-update` prints a `pip install --upgrade` hint instead.
+
+## Local feedback preview
+
+`research-cli feedback preview` validates a synthetic summary without sending it, loading provider keys or running the updater. The optional [pinned client setup](docs/FEEDBACK.md) is separate from research commands. See the [two native examples and skip rules](skills/research-cli/SKILL.md#feedback-preview). No live delivery or flush command is available.
 
 ## Providers
 

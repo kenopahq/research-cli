@@ -5,9 +5,9 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping
-from typing import Any, TextIO
+from typing import Any, NoReturn, TextIO
 
-from research_cli import __version__
+from research_cli import __version__, feedback
 from research_cli.errors import MissingKeyError, ProviderHttpError, UpdateError
 from research_cli.http import Transport
 from research_cli.keys import (
@@ -59,6 +59,7 @@ providers:
   malpedia      Malpedia families, actors, YARA, bib, MISP, references (guest)
   x             X (Twitter) post search (cookie session) and tweet threads (public FxTwitter API)
   telegram      Telegram posts (TGStat index) and user-session files (Telethon; no join)
+  feedback      preview a synthetic research-cli report locally (never sends)
   help          setup topics (install, keys)
 
 examples:
@@ -370,10 +371,36 @@ def _tgstat_filter_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def build_parser() -> argparse.ArgumentParser:
+class _FeedbackParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # argparse normally echoes unknown options and rejected values.
+        raise feedback.InvalidFeedback from None
+
+
+def _feedback_command(argv: list[str]) -> bool:
+    """Recognize the root command before key loading, even with global flags."""
+    if "feedback" not in argv:
+        return False
+    if not argv[0].startswith("-"):
+        return argv[0] == "feedback"
+    # A provider query may itself contain the word "feedback". Parse only the
+    # global options, not the query or any provider-specific flags after it.
+    prefix = _shared_flags()
+    prefix.exit_on_error = False
+    prefix.add_argument("command", nargs=argparse.REMAINDER)
+    try:
+        args, unknown = prefix.parse_known_args(argv)
+    except argparse.ArgumentError:
+        return True  # Never echo an ambiguous, malformed prefix.
+    return bool(unknown) or args.command[:1] in (["feedback"], ["--"])
+
+
+def build_parser(
+    *, parser_class: type[argparse.ArgumentParser] = argparse.ArgumentParser,
+) -> argparse.ArgumentParser:
     shared = _shared_flags()
     tgstat_filters = _tgstat_filter_flags()
-    parser = argparse.ArgumentParser(
+    parser = parser_class(
         prog="research-cli",
         description=DESCRIPTION,
         epilog=EPILOG,
@@ -1102,6 +1129,22 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         help="File or directory (default: cwd, name from the document)",
     )
+    feedback_p = sub.add_parser("feedback", help="Preview feedback locally", allow_abbrev=False)
+    feedback_sub = feedback_p.add_subparsers(dest="operation", required=True)
+    preview = feedback_sub.add_parser(
+        "preview",
+        allow_abbrev=False,
+        description=(
+            "Validate synthetic summaries locally. Never sends or files an issue. "
+            "Arguments may be visible to other processes; never include private data."
+        ),
+    )
+    preview.add_argument("--channel", required=True, choices=[feedback.CHANNEL])
+    preview.add_argument("--type", required=True, choices=tuple(feedback.KINDS))
+    preview.add_argument("--title", required=True, help="Stable one-line title (3–120 characters)")
+    preview.add_argument("--expected", help="Expected result (required except for workaround)")
+    preview.add_argument("--actual", required=True, help="Observed result or proven workaround")
+    preview.add_argument("--tried", help="What you tried (optional)")
     help_p = sub.add_parser(
         "help",
         help="Print setup topics (install, keys)",
@@ -1923,6 +1966,17 @@ def _dispatch(
     environ: Mapping[str, str],
     transport: Transport | None,
 ) -> dict[str, Any]:
+    if args.provider == "feedback":
+        if args.operation != "preview" or args.self_update or {"base_url", "timeout"} & vars(args).keys():
+            raise feedback.InvalidFeedback
+        return feedback.preview(
+            channel=args.channel,
+            category=args.type,
+            title=args.title,
+            expected=args.expected,
+            actual=args.actual,
+            tried=args.tried,
+        )
     timeout = _timeout(args)
     if args.provider == "bgpt":
         return bgpt.search_papers(
@@ -2024,9 +2078,28 @@ def main(
     spawn_update: Callable[[Mapping[str, str]], None] | None = None,
 ) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    environ = load_provider_keys(os.environ) if environ is None else environ
     stdout = sys.stdout if stdout is None else stdout
     stderr = sys.stderr if stderr is None else stderr
+    if _feedback_command(argv):
+        try:
+            if argv[0] != "feedback":
+                raise feedback.InvalidFeedback
+            args = build_parser(parser_class=_FeedbackParser).parse_args(argv)
+            _emit(_dispatch(args, {}, None), stdout, compact=True)
+            return 0
+        except SystemExit as exc:
+            return int(exc.code or 0)
+        except feedback.InvalidFeedback:
+            print("error: invalid or sensitive feedback; use feedback preview --help", file=stderr)
+            return 2
+        except feedback.FeedbackUnavailable:
+            print(
+                "error: feedback preview unconfirmed; ask the operator to check access "
+                "and state; do not retry",
+                file=stderr,
+            )
+            return 1
+    environ = load_provider_keys(os.environ) if environ is None else environ
     if "--self-update" not in argv:
         hold_running_install_lock(environ=environ)
     if "--self-update" in argv:

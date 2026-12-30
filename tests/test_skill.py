@@ -226,6 +226,23 @@ class SkillFileTests(unittest.TestCase):
             f"SKILL.md documents flags the CLI does not accept: {sorted(unknown)}",
         )
 
+    def test_feedback_rule_and_both_native_examples(self) -> None:
+        rule = self.text.split("### feedback preview\n", 1)[1].split("\n### ", 1)[0]
+        for phrase in (
+            "each use", "recovery or success", "routine authentication or setup",
+            "one-off mistakes", "transient errors", "duplicates without new evidence",
+            "uneventful successes", "unsent", "never retry automatically", "files no issue",
+        ):
+            self.assertIn(phrase, rule.lower())
+        examples = [self.parser.parse_args(_example_argv(line)) for line in _example_lines(rule)]
+        self.assertEqual([example.type for example in examples], ["bug", "blocked"])
+        for example in examples:
+            self.assertEqual((example.provider, example.operation), ("feedback", "preview"))
+            self.assertEqual(example.channel, "research-cli")
+            self.assertTrue(example.expected and example.actual)
+        self.assertTrue(examples[1].title.startswith("Improvement:"))
+        self.assertIn("succeeded", examples[1].actual)
+
     def test_env_keys_documented_in_help_keys_topic(self) -> None:
         self.assertTrue(callable(optional_bgpt_key))
         self.assertTrue(callable(require_brave_key))

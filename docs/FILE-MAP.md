@@ -4,6 +4,7 @@
 
 ```
 src/research_cli/cli.py              → argparse + dispatch; `help install` body matches `skills/research-cli/INSTALL.md`; `help keys` is the env-key/cookie table
+src/research_cli/feedback.py         → isolated, keyless local preview; runner setup and recovery in `docs/FEEDBACK.md`
 src/research_cli/update.py           → GitHub Releases self-update (frozen/zipapp)
 src/research_cli/http.py             → HttpRequest/Response, urllib transport; frozen SSL uses certifi or OS CA bundle
 src/research_cli/keys.py             → env keys / MissingKeyError
@@ -23,6 +24,7 @@ src/research_cli/providers/telegram.py   → Telethon user MTProto (not Bot API)
 skills/research-cli/SKILL.md         → agent playbook (not under .grok/; copy to kenopahq/skills/research-cli on change)
 skills/research-cli/INSTALL.md       → install without the binary (raw GitHub URL from the skill); keep in lockstep with `help install`
 tests/test_skill.py                  → skill ↔ CLI parser/keys alignment
+tests/test_feedback.py               → synthetic preview, process isolation, skip cases and result contract
 tests/test_tgstat.py                 → Premium-search CSRF/list parse, telegram.target, fetch_files
 tests/test_telegram.py               → Telethon FakeClient: parse, get, download, resolve peek, no join
 tests/test_providers.py              → injectable HTTP: method/path/auth/parse
