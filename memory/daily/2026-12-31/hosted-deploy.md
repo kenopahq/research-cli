@@ -175,3 +175,22 @@ Owner: repository
 - [branch: main] [rev: 808449004209] Memory: reviewed; unchanged.
 - [branch: main] [rev: 808449004209] Lessons: reviewed; no new lessons.
 - [branch: main] [rev: 808449004209] Decisions: reviewed; no new decisions.
+
+## Context b3ba5ac3f201
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: b3ba5ac3f2010680b77a4aea3e61cf2c5575b423
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: b3ba5ac3f201] Recorded the user instruction to uninstall the native Research CLI and use the hosted API only. Removed the editable native package from the test venv; no native executable is on PATH. Asked the shared-skill owner to replace the native shared skill now.
+- [branch: main] [rev: b3ba5ac3f201] Memory: reviewed; unchanged.
+- [branch: main] [rev: b3ba5ac3f201] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: b3ba5ac3f201] Decisions: reviewed; no new decisions.
