@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -25,13 +26,16 @@ class Server(ThreadingHTTPServer):
     daemon_threads = False  # drain in-flight requests before tearing down the job store
     request_queue_size = 32
 
-    def __init__(self, address, callers: Callers, *, runner=run_provider):
+    def __init__(self, address, callers: Callers | None = None, *, tailnet: bool = False, runner=run_provider):
+        if (callers is None) != tailnet:
+            raise ValueError("choose a caller registry or explicit tailnet access")
         # A login header is not a credential. Never accept one from a TCP peer,
         # not even localhost. The identity-aware ingress alone may share this mount.
-        if callers.trusted_ingress != isinstance(address, Path):
+        trusted_ingress = callers is not None and callers.trusted_ingress
+        if trusted_ingress != isinstance(address, Path):
             raise ValueError("trusted ingress requires a private Unix socket")
         self._bound_socket = None
-        if callers.trusted_ingress:
+        if trusted_ingress:
             parent = address.parent.stat()
             if not address.is_absolute() or parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
                 raise ValueError("provide an absolute path in an owned 0700 directory")
@@ -39,7 +43,8 @@ class Server(ThreadingHTTPServer):
             address = str(address)
         super().__init__(address, Handler)
         self.callers = callers
-        self.jobs = Jobs(runner, deadline=_DEADLINE)
+        self.tailnet = tailnet
+        self.jobs = Jobs(runner, deadline=_DEADLINE, shared_limits=tailnet)
         self.slots = threading.BoundedSemaphore(self.request_queue_size)
 
     def server_bind(self):
@@ -102,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        if status == 401 and not self.server.callers.trusted_ingress:
+        if status == 401 and self.server.callers is not None and not self.server.callers.trusted_ingress:
             self.send_header("WWW-Authenticate", "Bearer")
         if status == 429:
             self.send_header("Retry-After", "5")
@@ -124,13 +129,30 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._error(code, "bad_request", "Invalid HTTP request.")
 
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        if self.server.tailnet and "Authorization" in self.headers:
+            self._error(401, "unauthorized", "Authorization is not accepted on this network.")
+            return False
+        return True
+
     def _caller(self) -> Caller | None:
+        registry = self.server.callers
+        if registry is None:
+            # The network grants access. Only the scope owns results; no header identifies a person.
+            scopes = self.headers.get_all("X-Research-Scope", [])
+            if len(scopes) != 1 or not re.fullmatch(r"[0-9a-f]{64}", scopes[0]):
+                self._error(401, "unauthorized", "One valid X-Research-Scope header is required.")
+                return None
+            owner = hashlib.sha256(scopes[0].encode("ascii")).hexdigest()
+            return Caller(owner, "", {})
         headers = self.headers.get_all("Authorization", [])
         logins = self.headers.get_all("Tailscale-User-Login", [])
         caller = None
         if len(headers) + len(logins) == 1:
-            caller = self.server.callers.authenticate(self.headers.get("Authorization"),
-                                                       login=self.headers.get("Tailscale-User-Login"))
+            caller = registry.authenticate(self.headers.get("Authorization"),
+                                           login=self.headers.get("Tailscale-User-Login"))
         if caller is None:
             self._error(401, "unauthorized", "Research API authentication required.")
         return caller
@@ -141,11 +163,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/healthz":
             return self._json(200, {"ok": True})
+        if self.path == "/v1/capabilities":
+            if not self.server.tailnet and self._caller() is None:
+                return
+            return self._json(200, {"api": "v1", "commands": COMMANDS, "deadline_seconds": _DEADLINE})
         caller = self._caller()
         if caller is None:
             return
-        if self.path == "/v1/capabilities":
-            return self._json(200, {"api": "v1", "commands": COMMANDS, "deadline_seconds": _DEADLINE})
         match = _RESOURCE.fullmatch(self.path)
         if not match:
             return self._missing()
@@ -191,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(argv, list) or not 2 <= len(argv) <= 96:
                 raise ValueError
             if any(not isinstance(s, str) or not s.isprintable() or len(s) > 4096 for s in argv):
+                raise ValueError
+            if self.server.tailnet and any(self.headers["X-Research-Scope"] in arg for arg in argv):
                 raise ValueError
             args = validate(argv)
             if argv[:2] != [args.provider, args.operation]:

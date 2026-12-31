@@ -35,13 +35,19 @@ Use the process environment supplied by the operator:
 - **Bearer (default):** supply `RESEARCH_API_TOKEN` through the local secret manager.
   Leave `RESEARCH_API_AUTH` unset or set it to `bearer`. Never put the token in
   prompts, shell arguments, output or either skill file.
-- **Protected Tailscale ingress only:** if the operator provides an identity-aware
-  HTTPS edge, set `RESEARCH_API_AUTH=tailscale` and **unset** `RESEARCH_API_TOKEN`.
-  The edge authenticates the connection. The client sends neither a bearer token
-  nor a login header. This mode never permits HTTP, even on loopback.
+- **Private Tailscale network:** set `RESEARCH_API_AUTH=tailscale` and **unset**
+  `RESEARCH_API_TOKEN`. Use the operator's trusted HTTPS origin. HTTP is never
+  allowed in this mode, even on loopback. No second sign-in is needed. The client
+  sends neither a bearer token nor a login header. It generates a fresh, private
+  `X-Research-Scope` for each invocation and reuses it for that job, waits and
+  downloads. The scope is not a user identity. Do not log or share it.
 
-Do not mix modes. Provider credentials and Telegram sessions stay on the service.
-The client uses no proxy and follows no redirects.
+Do not mix modes. A network-only service has no provider credentials or personal
+sessions. Use `telegram catalogs` or a public `x thread`; commands requiring keys
+return `missing_key`. `capabilities` lists supported commands, not account access.
+Only a service with a caller registry can use operator-provisioned accounts, via
+bearer access or an identity-aware private edge. The client uses no proxy and
+follows no redirects.
 
 The service receives your queries, URLs and provider arguments. Never include
 secrets or local paths in them. Run `research-cli capabilities` to check the service

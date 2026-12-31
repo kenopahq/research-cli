@@ -192,11 +192,12 @@ class HostedClientTests(unittest.TestCase):
         self.invoke("capabilities", code=2)
         self.assertFalse(self.server.calls)
 
-    def test_tailscale_https_uses_no_token_or_identity_headers(self):
+    def test_tailscale_https_scopes_each_invocation_without_identity_headers(self):
         self.env["RESEARCH_API_AUTH"] = "tailscale"
         self.env["RESEARCH_API_URL"] = self.server.origin.replace("http:", "https:")
         self.env.pop("RESEARCH_API_TOKEN")
         self.env["TAILSCALE_USER_LOGIN"] = "not-an-identity-source"
+        self.env["RESEARCH_API_SCOPE"] = "e" * 64
         self.server.routes[WAIT] = (200, succeeded({"path": REF}))
         # Substitute the TLS socket layer only. All headers reach the loopback fixture.
         launch = """
@@ -207,12 +208,28 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
 """
         prefix = [sys.executable, "-I", "-S", "-c", launch, self.script]
         self.invoke("capabilities", prefix=prefix)
-        self.invoke("telegram", "export", "q", prefix=prefix)
-        self.assertEqual(len(self.server.calls), 4)
+        self.assertNotIn("X-Research-Scope", self.server.calls[0][2])
+        scopes = set()
+        for output in ("first", "second"):
+            proc = self.invoke("telegram", "export", "q", "-o", output, prefix=prefix)
+            calls = self.server.calls[-3:]
+            self.assertEqual([path for _, path, _, _ in calls], ["/v1/jobs", WAIT, f"/v1/files/{FILE}"])
+            scope = calls[0][2].get("X-Research-Scope", "")
+            self.assertRegex(scope, r"^[0-9a-f]{64}$")
+            self.assertNotIn(scope, scopes | {self.env["RESEARCH_API_SCOPE"]})
+            scopes.add(scope)
+            self.assertNotIn(scope, proc.stdout + proc.stderr)
+            for _, _, headers, body in calls:
+                self.assertEqual(headers.get_all("X-Research-Scope"), [scope])
+                self.assertNotIn(scope, str(body))
+        self.assertEqual(len(self.server.calls), 7)
         for _, _, headers, body in self.server.calls:
             self.assertLessEqual(set(k.lower() for k in headers),
-                                 {"host", "accept-encoding", "content-type", "content-length"})
+                                 {"host", "accept-encoding", "content-type", "content-length", "x-research-scope"})
             self.assertNotIn("not-an-identity-source", str(headers) + str(body))
+        self.server.routes[WAIT] = (200, lambda: succeeded({"text": self.server.calls[-1][2]["X-Research-Scope"]}))
+        proc = self.invoke("brave", "search", "q", code=1, prefix=prefix)
+        self.assertNotIn(self.server.calls[-1][2]["X-Research-Scope"], proc.stderr)
 
     def test_send_only_native_argv_and_poll_one_job(self):
         answers = iter([{"id": JOB, "status": "running"}, succeeded(partial=True)])
@@ -225,6 +242,7 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
                          [("POST", "/v1/jobs"), ("GET", WAIT), ("GET", WAIT)])
         for _, _, headers, body in self.server.calls:
             self.assertEqual(headers.get_all("Authorization"), ["Bearer " + TOKEN])
+            self.assertNotIn("X-Research-Scope", headers)
             self.assertNotIn("unused-provider-marker", str(headers) + str(body))
         self.assertEqual(self.server.calls[0][2]["Content-Type"], "application/json")
         self.assertEqual(json.loads(self.server.calls[0][3]), {"argv": args})

@@ -1,5 +1,6 @@
 """Exercise the two shipped files from a different directory without site packages."""
 
+import http.client
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from fixtures import TGSTAT_LIST_PAYLOAD, TGSTAT_TEXT, start_fixture_server
@@ -194,3 +196,20 @@ class HostedEndToEnd(unittest.TestCase):
             data, _ = self.invoke("telegram", "catalogs", url=url)
             self.assertEqual(data["provider"], "tgstat")
             self.invoke("brave", "search", "no credentials", url=url, expect=2)
+
+    def test_tailnet_bundle_and_worker_have_no_provider_accounts(self):
+        client = runpy.run_path(str(self.client))
+        with serve(None, tailnet=True) as address:
+            env = {"RESEARCH_API_AUTH": "tailscale", "RESEARCH_API_URL": "https://%s:%d" % address,
+                   "HOME": str(self.cwd), "TMPDIR": str(self.cwd)}
+            # Only replace TLS at the fixture boundary. The bundled client must select HTTPS.
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.object(http.client, "HTTPSConnection", http.client.HTTPConnection),
+            ):
+                self.assertEqual(client["execute"](["capabilities"])["api"], "v1")
+                self.assertEqual(client["execute"](["telegram", "catalogs"])["provider"], "tgstat")
+                for argv in (["brave", "search", "q"], ["telegram", "search", "q"],
+                             ["telegram", "get", "https://t.me/fixturechan/12"], ["x", "search", "q"]):
+                    with self.subTest(argv=argv), self.assertRaisesRegex(client["Failure"], "missing_key"):
+                        client["execute"](argv)

@@ -2,6 +2,7 @@
 
 import hashlib
 import http.client
+import io
 import json
 import os
 import secrets
@@ -9,11 +10,13 @@ import socket
 import tempfile
 import threading
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
 from research_cli.hosted.config import load_callers
+from research_cli.hosted.jobs import Jobs
 from research_cli.hosted.worker import provider_transport, run_provider
 from research_cli.http import HttpRequest
 from research_cli.providers import brave, x
@@ -31,6 +34,33 @@ def callers_for(*entries, trusted_ingress=False):
 
 
 class ConfigTests(unittest.TestCase):
+    def test_tailnet_requires_explicit_exclusive_startup(self):
+        from research_cli.hosted import __main__ as service
+        from research_cli.hosted.server import Server
+
+        with (
+            patch.object(service, "Server") as server, patch.object(service, "load_callers") as load,
+            patch.object(service.signal, "signal"), redirect_stderr(io.StringIO()),
+        ):
+            for args in ([], ["--tail"], ["--tailnet", "--config", "registry"],
+                         ["--tailnet", "--tailscale-socket", "/edge.sock"]):
+                with patch("sys.argv", ["hosted", *args]), self.assertRaises(SystemExit) as exc:
+                    service.main()
+                self.assertEqual(exc.exception.code, 2)
+            server.assert_not_called()
+            with patch("sys.argv", ["hosted", "--bind", "0.0.0.0", "--port", "8080", "--tailnet"]):
+                service.main()
+            server.assert_called_once_with(("0.0.0.0", 8080), None, tailnet=True)
+            load.assert_not_called()
+
+        address = ("127.0.0.1", 0)
+        with self.assertRaises(ValueError):
+            Server(address, None)
+        with self.assertRaises(ValueError):
+            Server(address, callers_for(account("one", secrets.token_urlsafe(32))), tailnet=True)
+        with self.assertRaises(ValueError):
+            Server(Path("/edge.sock"), None, tailnet=True)
+
     def test_scoped_tokens_and_keys(self):
         alice, bob = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         auth = callers_for(account("alice", alice, BRAVE_API_KEY="first", EXA_API_KEY="other"),
@@ -143,6 +173,79 @@ def request(address, route, token=None, *, body=None, headers=None, method=None)
         connection.close()
 
 
+class TailnetTests(unittest.TestCase):
+    def test_public_reads_and_strict_stateful_scope(self):
+        scope = "a" * 64
+        valid = {"X-Research-Scope": scope}
+        login = {"Tailscale-User-Login": "fixture@example.org"}
+        with serve(None, tailnet=True) as address:
+            for path in ("/healthz", "/v1/capabilities"):
+                self.assertEqual(request(address, path)[0], 200)
+                self.assertEqual(request(address, path, headers=login)[0], 200)
+                self.assertEqual(request(address, path, headers={"Authorization": ""})[0], 401)
+            malformed = ("", "a" * 63, "a" * 65, "A" * 64, "g" * 64, scope + "," + scope)
+            invalid = [{}, login, {**valid, "Authorization": "Bearer invalid"}, {**valid, "x-research-scope": scope}]
+            invalid.extend({"X-Research-Scope": value} for value in malformed)
+            for headers in invalid:
+                for path, body in (("/v1/jobs", b"bad"), ("/v1/jobs/" + "0" * 32, None),
+                                   ("/v1/files/" + "0" * 32, None)):
+                    with self.subTest(path=path, headers=headers):
+                        status, error = request(address, path, body=body, headers=headers)
+                        self.assertEqual((status, error["error"]["code"]), (401, "unauthorized"))
+                        self.assertNotIn(scope, str(error))
+
+    def test_scope_owns_jobs_and_files_but_never_reaches_the_runner_or_logs(self):
+        seen = []
+        file_id = "f" * 32
+
+        def capture(argv, settings, directory, seconds):
+            seen.append((argv, settings))
+            (directory / "item").write_bytes(b"abc")
+            return {"result": {"file_id": file_id}, "files": {file_id: "item"}, "partial": False}
+
+        scope = secrets.token_hex(32)
+        headers = {"X-Research-Scope": scope, "Tailscale-User-Login": "fixture@example.org"}
+        other = {**headers, "X-Research-Scope": secrets.token_hex(32)}
+        original = {"X-Research-Scope": scope, "X-Forwarded-User": "someone else"}
+        argv = ["telegram", "export", "books"]
+        with redirect_stderr(io.StringIO()) as logs, serve(None, tailnet=True, runner=capture) as address:
+            status, job = request(address, "/v1/jobs", body={"argv": argv}, headers=headers)
+            self.assertEqual(status, 202)
+            path = f'/v1/jobs/{job["id"]}?wait=10'
+            self.assertEqual(request(address, path, headers=other)[0], 404)
+            status, terminal = request(address, path, headers=original)
+            self.assertEqual((status, terminal["status"]), (200, "succeeded"))
+            file_path = "/v1/files/" + terminal["result"]["file_id"]
+            self.assertEqual(request(address, file_path, headers=other)[0], 404)
+            self.assertEqual(request(address, file_path, headers=original), (200, b"abc"))
+            copied = {"argv": ["brave", "search", "copied " + scope]}
+            self.assertEqual(request(address, "/v1/jobs", body=copied, headers=headers)[0], 400)
+        self.assertEqual(seen, [(argv, {})])
+        self.assertNotIn(scope, logs.getvalue() + str(job) + str(terminal))
+
+    def test_network_shares_admission_but_not_query_results(self):
+        seen = []
+
+        def capture(argv, settings, directory, seconds):
+            seen.append(settings)
+            return {"result": {"n": len(seen)}, "files": {}, "partial": False}
+
+        body = {"argv": ["brave", "search", "same"]}
+        with (
+            patch("research_cli.hosted.server.Jobs", partial(Jobs, rate=2)),
+            serve(None, tailnet=True, runner=capture) as address,
+        ):
+            for n in (1, 2):
+                headers = {"X-Research-Scope": secrets.token_hex(32)}
+                status, job = request(address, "/v1/jobs", headers=headers, body=body)
+                self.assertEqual(status, 202)
+                _, terminal = request(address, f'/v1/jobs/{job["id"]}?wait=10', headers=headers)
+                self.assertEqual(terminal["result"], {"n": n})
+            fresh = {"X-Research-Scope": secrets.token_hex(32)}
+            self.assertEqual(request(address, "/v1/jobs", headers=fresh, body=body)[0], 429)
+        self.assertEqual(seen, [{}, {}])
+
+
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.a, self.b = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -151,6 +254,7 @@ class ApiTests(unittest.TestCase):
 
     def test_only_liveness_is_public(self):
         self.assertEqual(request(self.address, "/healthz"), (200, {"ok": True}))
+        self.assertEqual(request(self.address, "/v1/capabilities", headers={"X-Research-Scope": "a" * 64})[0], 401)
         for token in (None, "wrong"):
             for path in ("/v1/capabilities", "/v1/jobs/missing", "/v1/files/missing"):
                 self.assertEqual(request(self.address, path, token)[0], 401)
@@ -176,13 +280,15 @@ class ApiTests(unittest.TestCase):
             with Server(path, registry) as server:
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
-                def edge_request(*logins, job=None):
+                def edge_request(*logins, job=None, scope=None):
                     with socket.socket(socket.AF_UNIX) as sock:
                         sock.settimeout(8)
                         sock.connect(str(path))
                         command = f"GET /v1/jobs/{job}" if job else "POST /v1/jobs"
                         body = b'' if job else b'{"argv":["telegram","catalogs"]}'
                         headers = "".join(f"Tailscale-User-Login: {login}\r\n" for login in logins)
+                        if scope:
+                            headers += f"X-Research-Scope: {scope}\r\n"
                         sock.sendall((f"{command} HTTP/1.0\r\n{headers}Content-Type: application/json\r\n"
                                       f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
                         server.handle_request()
@@ -192,11 +298,13 @@ class ApiTests(unittest.TestCase):
 
                 alice, bob = "alice@example.org", "bob@example.org"
                 self.assertEqual(edge_request()[0], 401)
+                scope = secrets.token_hex(32)
+                self.assertEqual(edge_request(scope=scope)[0], 401)
                 self.assertEqual(edge_request(alice, bob)[0], 401)
                 self.assertEqual(edge_request("other@example.org")[0], 401)
-                status, started = edge_request(alice)
+                status, started = edge_request(alice, scope=scope)
                 self.assertEqual(status, 202)
-                self.assertEqual(edge_request(bob, job=started["id"])[0], 404)
+                self.assertEqual(edge_request(bob, job=started["id"], scope=scope)[0], 404)
                 self.assertEqual(edge_request(alice, job=started["id"])[0], 200)
             self.assertFalse(path.exists())
 
