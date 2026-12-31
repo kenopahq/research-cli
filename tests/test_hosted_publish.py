@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -21,6 +22,12 @@ PIN = "f0d0308bd2cc9a274520a29e9cafc0e05caa98ea"
 IMAGE = "docker.io/example/research-api"
 DIGEST = "sha256:" + "b" * 64
 SHA = "a" * 40
+
+
+def shell_step(workflow: str, step: str) -> str:
+    # Execute shipped Bash rather than a second implementation of its guards.
+    text = (WORKFLOWS / workflow).read_text().split(f"- id: {step}\n", 1)[1]
+    return textwrap.dedent(text.split("run: |\n", 1)[1].split("\n      - ", 1)[0].split("\n\n  ", 1)[0])
 
 
 class WorkflowTests(unittest.TestCase):
@@ -91,9 +98,7 @@ class WorkflowTests(unittest.TestCase):
 
     @staticmethod
     def guard(workflow: str, step: str, **env: str) -> subprocess.CompletedProcess:
-        # Execute the shipped shell, not a second implementation of its conditions.
-        text = (WORKFLOWS / workflow).read_text().split(f"- id: {step}\n", 1)[1]
-        script = textwrap.dedent(text.split("run: |\n", 1)[1].split("\n\n", 1)[0])
+        script = shell_step(workflow, step)
         stubs = '''
 git() { printf '%s\\n' "$MESSAGE"; }
 python3() { return "$EVIDENCE_STATUS"; }
@@ -136,22 +141,27 @@ gh() { printf '%s\\n' "$JOB_RESULT"; }
         image = (WORKFLOWS / "image.yml").read_text()
         self.assertEqual(image.count("environment:"), 1)
         self.assertEqual(image.count("secrets."), 2)
+        self.assertNotIn("secrets.DOCKERHUB_", image)
+        registry = image.split("- id: registry\n", 1)[1].split("run: |", 1)[0]
+        for key in ("DOCKERHUB_USERNAME", "DOCKERHUB_TOKEN"):
+            self.assertIn(key + ": ${{ secrets.RESEARCH_" + key + " }}", registry)
         self.assertEqual(image.count("actions/upload-artifact@"), 1)
-        self.assertEqual(image.count("--push"), 1)
+        self.assertEqual(image.count("docker push"), 1)
+        self.assertEqual(image.count("docker build"), 1)
         offset = 0
         for fragment in (
             "image_evidence.py check", "environment: research-image", '--build-arg REVISION="$SHA"',
-            "/git/ref/heads/main", "secrets.DOCKERHUB_USERNAME", "secrets.DOCKERHUB_TOKEN", "docker login",
-            "--password-stdin", "unset DOCKERHUB_USERNAME DOCKERHUB_TOKEN", "docker buildx build",
-            "--platform linux/amd64", '--tag "$IMAGE:$SHA"', "--metadata-file", "--push", "docker logout",
-            "containerimage.digest", '.github/scripts/test-image.sh "$IMAGE" "$digest" "$SHA"',
+            'python3 -I -S scripts/smoke-hosted.py "$candidate"', 'docker tag "$candidate" "$IMAGE:$SHA"',
+            "/git/ref/heads/main", "- id: registry", "docker login",
+            "--password-stdin", "unset DOCKERHUB_USERNAME DOCKERHUB_TOKEN", 'docker push "$IMAGE:$SHA"',
+            'docker pull --platform linux/amd64 "$IMAGE@$digest"', "steps.registry.outputs.digest",
+            '.github/scripts/test-image.sh --local "$IMAGE" "$DIGEST" "$SHA"',
             "image_evidence.py write", "actions/upload-artifact@",
             "name: image-evidence-v1-${{ github.run_id }}-${{ github.run_attempt }}",
             "image-evidence.json", "if-no-files-found: error", "retention-days: 90",
         ):
             offset = image.index(fragment, offset) + len(fragment)
-        authenticated = image.split("docker login", 1)[1].split("docker logout", 1)[0]
-        self.assertNotRegex(authenticated, r"scripts/|--secret|--build-arg|--push \.|--file Dockerfile")
+        self.assertNotRegex(shell_step("image.yml", "registry"), r"scripts/|docker build|--secret|python|\bgh\b")
 
     def test_checks_run_in_final_stage_with_narrow_context(self) -> None:
         modules = ["test_hosted_" + name for name in ("api", "e2e", "dispatch", "export", "jobs", "client")]
@@ -174,6 +184,85 @@ gh() { printf '%s\\n' "$JOB_RESULT"; }
             "!scripts/probe-hosted.py", "!scripts/bundle-hosted.py",
             *(f"!tests/{module}.py" for module in modules),
         })
+
+
+class PrivateRegistryTests(unittest.TestCase):
+    summary = f"{SHA}: digest: {DIGEST} size: 1579"
+
+    def publish(self, report: str, fail: str = "", **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        # Only disposable file utilities exist on PATH. The shell function never calls Docker.
+        stubs = r'''
+docker() {
+    [[ -d $DOCKER_CONFIG && $DOCKER_CONFIG == "$RUNNER_TEMP"/* ]] || return 8
+    case $1 in
+        login)
+            echo login >> "$TRACE"
+            [[ $* == 'login --username fixture --password-stdin' ]] || return 9
+            read -r input
+            [[ $input == offline-placeholder ]] || return 10
+            echo simulated > "$DOCKER_CONFIG/config.json"
+            ;;
+        push|pull)
+            [[ -f $DOCKER_CONFIG/config.json && ! -v DOCKERHUB_USERNAME && ! -v DOCKERHUB_TOKEN ]] || return 11
+            echo "$*" >> "$TRACE"
+            if [[ $1 == push ]]; then printf '%s\n' "$REPORT"; fi
+            ;;
+        logout) echo logout >> "$TRACE" ;;
+        *) return 12 ;;
+    esac
+    if [[ $1 == "$FAIL" ]]; then echo offline-placeholder >&2; return 13; fi
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools, auth, output, trace = (root / name for name in ("bin", "runner", "output", "trace"))
+            tools.mkdir()
+            auth.mkdir()
+            for name in ("mktemp", "rm", "rmdir"):
+                (tools / name).symlink_to(shutil.which(name))
+            result = subprocess.run(
+                ["/bin/bash", "-c", stubs + shell_step("image.yml", "registry")],
+                env={"PATH": str(tools), "RUNNER_TEMP": str(auth), "GITHUB_OUTPUT": str(output),
+                     "DOCKERHUB_USERNAME": "fixture", "DOCKERHUB_TOKEN": "offline-placeholder",
+                     "IMAGE": IMAGE, "SHA": SHA, "REPORT": report, "FAIL": fail, "TRACE": str(trace), **env},
+                cwd=root, capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(list(auth.iterdir()), [])
+            self.assertNotIn("offline-placeholder", result.stdout + result.stderr)
+            if result.returncode:
+                self.assertFalse(output.exists())
+            else:
+                self.assertEqual(output.read_text(), f"digest={DIGEST}\n")
+            return result, trace.read_text().splitlines() if trace.exists() else []
+
+    def test_authenticated_pull_is_bound_to_the_only_push_summary(self) -> None:
+        result, calls = self.publish("12345: Layer already exists\n" + self.summary)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["login", f"push {IMAGE}:{SHA}", f"pull --platform linux/amd64 {IMAGE}@{DIGEST}", "logout"])
+
+    def test_missing_environment_grant_never_reaches_login(self) -> None:
+        for key in ("DOCKERHUB_USERNAME", "DOCKERHUB_TOKEN"):
+            with self.subTest(key=key):
+                result, calls = self.publish(self.summary, **{key: ""})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(set(calls) <= {"logout"})
+
+    def test_no_pull_or_output_for_missing_malformed_wrong_or_duplicate_digest(self) -> None:
+        for report in ("", self.summary.replace(SHA, "d" * 40), self.summary.replace(DIGEST, DIGEST[:-1]),
+                       self.summary.upper(), self.summary + " junk", self.summary + "\n" + self.summary):
+            with self.subTest(report=report):
+                result, calls = self.publish(report)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, ["login", f"push {IMAGE}:{SHA}", "logout"])
+
+    def test_failure_after_login_push_or_pull_cleans_up_without_exposing_diagnostics(self) -> None:
+        for failure in ("login", "push", "pull", "logout"):
+            with self.subTest(failure=failure):
+                result, calls = self.publish(self.summary, fail=failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls[-1], "logout")
+                if failure != "logout":
+                    self.assertEqual(calls[-2].split()[0], failure)
 
 
 class EvidenceTests(unittest.TestCase):
@@ -251,6 +340,17 @@ class EvidenceTests(unittest.TestCase):
         with patch.dict(self.event["workflow"], id=88), patch.dict(self.event["workflow_run"], workflow_id=88):
             self.invoke("check", valid=False)
 
+    def test_duplicated_run_metadata_is_not_required_but_identity_is(self) -> None:
+        run = self.event["workflow_run"]
+        del run["repository"], run["name"]
+        self.invoke("check", valid=True)
+        del self.event["workflow"]
+        self.invoke("check", valid=False)
+        run["name"] = "Checks"
+        self.invoke("check", valid=True)
+        del run["path"]
+        self.invoke("check", valid=False)
+
     def test_only_a_main_commit_ref_is_accepted(self) -> None:
         for ref in (
             None, {}, {"ref": "refs/tags/main", "object": self.ref["object"]},
@@ -304,19 +404,22 @@ class EvidenceTests(unittest.TestCase):
 
 
 class ImageSmokeTests(unittest.TestCase):
-    def run_script(self, *args: str, label: str = SHA) -> subprocess.CompletedProcess:
+    def run_script(self, *args: str, label: str = SHA, platform: str = "linux/amd64") -> subprocess.CompletedProcess:
         # No executables on PATH. Only the two recording shell functions can run.
         stubs = r'''
 docker() {
     echo "docker $*" >&2
-    if [[ $1 == image && $2 == inspect ]]; then echo "$LABEL"; fi
+    if [[ $1 == image && $2 == inspect ]]; then
+        if [[ $* == *'{{.Os}}/{{.Architecture}}'* ]]; then printf '%s ' "$PLATFORM"; fi
+        echo "$LABEL"
+    fi
 }
 python3() { echo "python3 $*" >&2; }
 source "$0" "$@"
 '''
         return subprocess.run(
             ["bash", "-c", stubs, SCRIPTS / "test-image.sh", *args],
-            executable="/bin/bash", env={"PATH": os.devnull, "LABEL": json.dumps(label)},
+            executable="/bin/bash", env={"PATH": os.devnull, "LABEL": json.dumps(label), "PLATFORM": platform},
             capture_output=True, text=True, timeout=5,
         )
 
@@ -331,6 +434,18 @@ source "$0" "$@"
         self.assertTrue(inspect.endswith(" " + ref))
         self.assertEqual(smoke, f"python3 scripts/smoke-hosted.py {ref}")
 
+    def test_local_digest_is_verified_and_smoked_without_a_second_pull(self) -> None:
+        result = self.run_script("--local", IMAGE, DIGEST, SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inspect, smoke = result.stderr.splitlines()
+        self.assertTrue(inspect.startswith("docker image inspect "))
+        self.assertTrue(inspect.endswith(f" {IMAGE}@{DIGEST}"))
+        self.assertEqual(smoke, f"python3 scripts/smoke-hosted.py {IMAGE}@{DIGEST}")
+        for invalid in ({"label": "c" * 40}, {"platform": "linux/arm64"}):
+            wrong = self.run_script("--local", IMAGE, DIGEST, SHA, **invalid)
+            self.assertEqual(wrong.returncode, 1)
+            self.assertNotRegex(wrong.stderr, "docker pull|python3")
+
     def test_missing_or_wrong_revision_cannot_reach_smoke(self) -> None:
         for label in ("", "c" * 40, SHA + "\n"):
             result = self.run_script(IMAGE, DIGEST, SHA, label=label)
@@ -339,7 +454,8 @@ source "$0" "$@"
             self.assertNotIn("python3", result.stderr)
 
     def test_invalid_references_never_reach_docker(self) -> None:
-        for args in ((IMAGE + ":latest", DIGEST, SHA), (IMAGE, DIGEST[:-1], SHA), (IMAGE, DIGEST, ""), ()):
+        for args in ((IMAGE + ":latest", DIGEST, SHA), (IMAGE, DIGEST[:-1], SHA), (IMAGE, DIGEST, ""), (),
+                     ("--local", IMAGE, DIGEST[:-1], SHA), ("--other", IMAGE, DIGEST, SHA)):
             result = self.run_script(*args)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn("docker pull", result.stderr)

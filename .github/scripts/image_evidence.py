@@ -44,19 +44,22 @@ def checks_run(source: str, source_id: int, sha: str) -> dict[str, int]:
     )
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     run = event["workflow_run"]
-    workflow = event["workflow"]
-    for repo in (event["repository"], run["repository"], run["head_repository"]):
+    workflow = event.get("workflow", {})
+    require(isinstance(run, dict) and isinstance(workflow, dict), "Invalid workflow metadata")
+    # Require the event and head repositories. Check duplicate metadata wherever supplied.
+    for repo in (event["repository"], run.get("repository", event["repository"]), run["head_repository"]):
         require(
             repo["full_name"] == source and event_id(repo["id"]) == source_id,
             "Unexpected source repository",
         )
+    for key, expected in (("name", "Checks"), ("path", CHECKS_PATH)):
+        values = [obj[key] for obj in (workflow, run) if key in obj]
+        require(values and all(value == expected for value in values), f"Missing or wrong workflow {key}")
     require(
         event["action"] == run["status"] == "completed" and run["conclusion"] == "success"
         and run["event"] == "push" and run["head_branch"] == "main"
-        and run["head_sha"] == sha and run["name"] == workflow["name"] == "Checks"
-        # The workflow path is mandatory. Reject a conflicting copy on the run if present.
-        and run.get("path", CHECKS_PATH) == workflow["path"] == CHECKS_PATH
-        and event_id(run["workflow_id"]) == event_id(workflow["id"]) == env_id("RESEARCH_CHECKS_ID"),
+        and run["head_sha"] == sha and event_id(run["workflow_id"]) == env_id("RESEARCH_CHECKS_ID")
+        and ("id" not in workflow or event_id(workflow["id"]) == run["workflow_id"]),
         "Expected successful Checks for this main push",
     )
     return {
