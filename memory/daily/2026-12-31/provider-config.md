@@ -20,3 +20,22 @@ Owner: repository
 - [branch: detached] [rev: c5e038607549] Memory: reviewed; unchanged.
 - [branch: detached] [rev: c5e038607549] Lessons: reviewed; no new lessons.
 - [branch: detached] [rev: c5e038607549] Decisions: reviewed; no new decisions.
+
+## Context be39c9339368
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: be39c93393684b3faa925bc23d6653f702689ea3
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: be39c9339368] Updated client help text to describe optional operator-managed provider credentials on the server, no provider keys sent by the client, and missing_key when the server is keyless.
+- [branch: main] [rev: be39c9339368] Memory: reviewed; unchanged.
+- [branch: main] [rev: be39c9339368] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: be39c9339368] Decisions: reviewed; no new decisions.

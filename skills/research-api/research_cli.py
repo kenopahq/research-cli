@@ -32,8 +32,10 @@ TOPICS = {
                "Or install the executable as research-cli on PATH.",
     "keys": "Set RESEARCH_API_URL to the trusted HTTPS origin. By default, set RESEARCH_API_TOKEN "
             "in the environment. For a trusted private Tailscale edge, set RESEARCH_API_AUTH=tailscale "
-            "and unset RESEARCH_API_TOKEN instead. Network-only access has no provider credentials or "
-            "personal sessions. Never pass credentials as arguments.",
+            "and unset RESEARCH_API_TOKEN instead. Network-only access may use operator-managed "
+            "provider credentials on the server; the client never sends provider keys. If the "
+            "server has none, commands that need keys return missing_key. Never pass credentials "
+            "as arguments.",
 }
 # Only exact, non-credential provider options may cross the boundary. The server
 # still parses the original values and enforces each operation's own options.
