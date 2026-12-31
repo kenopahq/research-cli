@@ -17,7 +17,11 @@ See [access modes](operations.md#choose-one-access-mode) for the trust boundary.
 
 With a caller registry, every `/v1` route requires that caller's authentication.
 With `--tailnet`, the private network controls access, not an HTTP login. Health
-and capabilities need no headers. The paired client generates a random 32-byte
+and capabilities need no headers. With `--tailnet`, the operator may load one
+service-level provider file at startup. All invocations then share those configured
+provider settings, and each job receives only the settings its operation needs.
+Without that file the service is keyless. Clients never send provider keys.
+The paired client generates a random 32-byte
 value per invocation and sends it as `X-Research-Scope` on submission, waits and
 downloads. Keep it private, out of logs and URLs. Supply exactly one value of 64
 lowercase hex digits; a missing or invalid scope on a job or file request gives
@@ -77,7 +81,8 @@ TGStat index credentials and Telegram public-message sessions are distinct.
 * 32 simultaneous HTTP handlers; 4 provider workers and 32 waiting jobs. A caller
   may have 2 running jobs, at most 1 of them Telegram, and 60 accepted submissions
   per rolling minute including cache hits. With `--tailnet`, all invocations share
-  these caller limits, but never share cached results. These are not billing quotas.
+  these caller limits and any configured service-level provider settings, but never
+  share cached results. These are not billing quotas.
 * 120 seconds per job including queue time. `--timeout` bounds individual calls
   within that budget. The client allows 150 seconds for network work.
 * 8 MiB compact JSON and 25 MiB files per job. Results and files expire together

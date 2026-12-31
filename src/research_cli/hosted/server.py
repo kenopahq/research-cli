@@ -12,7 +12,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .config import Caller, Callers, unique_object
+from .config import Caller, Callers, unique_object, validate_providers
 from .dispatch import COMMANDS, validate
 from .jobs import Busy, Jobs
 from .worker import run_provider
@@ -26,9 +26,14 @@ class Server(ThreadingHTTPServer):
     daemon_threads = False  # drain in-flight requests before tearing down the job store
     request_queue_size = 32
 
-    def __init__(self, address, callers: Callers | None = None, *, tailnet: bool = False, runner=run_provider):
+    def __init__(self, address, callers: Callers | None = None, *, tailnet: bool = False,
+                 providers: dict[str, str] | None = None, runner=run_provider):
         if (callers is None) != tailnet:
             raise ValueError("choose a caller registry or explicit tailnet access")
+        if providers is not None and not tailnet:
+            raise ValueError("provider settings require explicit tailnet access")
+        if providers is not None:
+            providers = validate_providers(providers)
         # A login header is not a credential. Never accept one from a TCP peer,
         # not even localhost. The identity-aware ingress alone may share this mount.
         trusted_ingress = callers is not None and callers.trusted_ingress
@@ -44,6 +49,7 @@ class Server(ThreadingHTTPServer):
         super().__init__(address, Handler)
         self.callers = callers
         self.tailnet = tailnet
+        self.providers = providers if providers is not None else {}
         self.jobs = Jobs(runner, deadline=_DEADLINE, shared_limits=tailnet)
         self.slots = threading.BoundedSemaphore(self.request_queue_size)
 
@@ -146,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(401, "unauthorized", "One valid X-Research-Scope header is required.")
                 return None
             owner = hashlib.sha256(scopes[0].encode("ascii")).hexdigest()
-            return Caller(owner, "", {})
+            return Caller(owner, "", self.server.providers)
         headers = self.headers.get_all("Authorization", [])
         logins = self.headers.get_all("Tailscale-User-Login", [])
         caller = None

@@ -65,11 +65,35 @@ use a public forwarding service, shared container network or host networking.
 Retain the [container resource and privilege limits](../../compose.yaml), but
 omit the registry mount and `--config`. No login proxy or Unix socket is needed.
 
+Without a provider file the service is keyless. The operator may instead mount one
+protected JSON file and add `--providers PATH`:
+
+```bash
+python -m research_cli.hosted --bind 0.0.0.0 --port 8080 --tailnet \
+  --providers /run/secrets/research_providers
+```
+
+`--providers` is valid only with `--tailnet`; startup rejects it with `--config`
+or without `--tailnet`. Keep the file outside Git and the image, provision it
+through the operator's secret store, and use a protected parent and a read-only
+mount readable by the service UID (10001 in the image). The file holds at most
+1 MiB of UTF-8 JSON: one top-level field `providers`, a nonempty object whose
+keys are allowed provider settings from
+[config.py](../../src/research_cli/hosted/config.py). Values must be nonempty
+printable strings without leading or trailing whitespace. Duplicate keys and
+unknown settings fail closed at startup without echoing values. Replace the
+mount and restart to rotate or revoke settings.
+
+All tailnet callers share that configured service account/session set. Each job
+still receives only the settings for its operation; clients never send provider
+keys. The proxy's identity never selects a personal account. Without the file the
+service uses no provider keys, accounts or sessions. For per-caller personal
+accounts, use the native CLI or a caller registry.
+
 Set `RESEARCH_API_URL` to the private HTTPS origin, set
 `RESEARCH_API_AUTH=tailscale` and unset `RESEARCH_API_TOKEN`. Forward the
 [invocation scope](api.md#requests) unchanged. It protects jobs and files; it
-does not identify a person. The service ignores login assertions and uses no
-provider keys, accounts or sessions. Use the native CLI for account-backed work.
+does not identify a person. The service ignores login assertions.
 
 ### Account-backed alternatives
 
@@ -140,7 +164,9 @@ Do not publish a TCP port or fall back to a common account.
    from the exact extracted pair through the private edge. Verify that TLS validates
    for that name and no public route or non-loopback backend port exists.
 2. With `--tailnet`, check missing scope (`401`) and another invocation's job
-   (`404`). Use fixtures for download isolation. With a registry, verify rejection
+   (`404`). Use fixtures for download isolation. If a provider file is mounted,
+   check one configured provider against the approved account and one unconfigured
+   provider for `missing_key`. With a registry, verify rejection
    of empty configurations and unknown callers, then use two approved test accounts
    to check distinct credentials, cross-account `404` for jobs and files, a public
    download and a partial-result warning.

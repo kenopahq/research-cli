@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from research_cli.hosted.config import load_callers
+from research_cli.hosted.config import load_callers, load_providers
 from research_cli.hosted.jobs import Jobs
 from research_cli.hosted.worker import provider_transport, run_provider
 from research_cli.http import HttpRequest
@@ -31,6 +31,13 @@ def callers_for(*entries, trusted_ingress=False):
         path = Path(tmp) / "callers.json"
         path.write_text(json.dumps({"callers": entries}), encoding="utf-8")
         return load_callers(path, trusted_ingress=trusted_ingress)
+
+
+def providers_for(content):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "providers.json"
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        return load_providers(path)
 
 
 class ConfigTests(unittest.TestCase):
@@ -103,6 +110,100 @@ class ConfigTests(unittest.TestCase):
         self.assertIsNone(auth.authenticate(None, login="unknown@example.org"))
         self.assertIsNone(auth.authenticate("Bearer mixed", login="bob@example.org"))
         self.assertEqual(auth.authenticate(None, login="bob@example.org").id, "bob")
+
+    def test_providers_flag_requires_tailnet_and_fails_closed(self):
+        from research_cli.hosted import __main__ as service
+
+        settings = {"BRAVE_API_KEY": "synthetic-brave-key"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "providers.json"
+            path.write_text(json.dumps({"providers": settings}), encoding="utf-8")
+            with (
+                patch.object(service, "Server") as server, patch.object(service, "load_callers"),
+                patch.object(service, "load_providers", return_value=settings) as load,
+                patch.object(service.signal, "signal"), redirect_stderr(io.StringIO()),
+            ):
+                for args in (["--providers", str(path)],
+                             ["--config", "registry", "--providers", str(path)]):
+                    with patch("sys.argv", ["hosted", *args]), self.assertRaises(SystemExit) as exc:
+                        service.main()
+                    self.assertEqual(exc.exception.code, 2)
+                server.assert_not_called()
+                load.assert_not_called()
+                with patch("sys.argv", ["hosted", "--tailnet", "--providers", str(path)]):
+                    service.main()
+                server.assert_called_once_with(("127.0.0.1", 8080), None, tailnet=True, providers=settings)
+                load.assert_called_once_with(path)
+
+            bad = Path(tmp) / "bad.json"
+            bad.write_text('{"providers":{"BRAVE_API_KEY":"synthetic-secret-value\\n"}}', encoding="utf-8")
+            for candidate in (bad, Path(tmp) / "missing.json"):
+                with (
+                    patch.object(service, "Server") as server, patch.object(service.signal, "signal"),
+                    redirect_stderr(io.StringIO()) as err,
+                ):
+                    with patch("sys.argv", ["hosted", "--tailnet", "--providers", str(candidate)]), \
+                            self.assertRaises(SystemExit) as exc:
+                        service.main()
+                    self.assertEqual(exc.exception.code, 2)
+                    server.assert_not_called()
+                    self.assertNotIn("synthetic", err.getvalue())
+
+
+class ProviderConfigTests(unittest.TestCase):
+    def test_loads_one_nonempty_provider_mapping(self):
+        settings = {"BRAVE_API_KEY": "synthetic-brave-key", "TGSTAT_SIRK": "synthetic-session"}
+        self.assertEqual(providers_for(json.dumps({"providers": settings})), settings)
+
+    def test_rejects_invalid_provider_documents_without_echoing_values(self):
+        good = {"BRAVE_API_KEY": "synthetic-brave-key"}
+        for document in (
+            [], {}, {"providers": {}}, {"providers": good, "callers": []},
+            {"providers": {"RESEARCH_CLI_BASE_URL": "synthetic-value"}},
+            {"providers": {"TELEGRAM_SESSION_FILE": "synthetic-value"}},
+            {"providers": {"BRAVE_API_KEY": ""}},
+            {"providers": {"BRAVE_API_KEY": " synthetic-brave-key"}},
+            {"providers": {"BRAVE_API_KEY": "synthetic-brave-key\n"}},
+            {"providers": {"BRAVE_API_KEY": "line\nbreak"}},
+            {"providers": {"BRAVE_API_KEY": 7}},
+            {"providers": ["synthetic-brave-key"]},
+        ):
+            with self.subTest(document=document):
+                with self.assertRaises(ValueError) as err:
+                    providers_for(json.dumps(document))
+                self.assertNotIn("synthetic", str(err.exception))
+
+    def test_rejects_duplicate_keys_and_oversized_files(self):
+        for text in (
+            '{"providers":{"BRAVE_API_KEY":"synthetic-one","BRAVE_API_KEY":"synthetic-two"}}',
+            '{"providers":{"BRAVE_API_KEY":"synthetic-one"},"providers":{"BRAVE_API_KEY":"synthetic-two"}}',
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError) as err:
+                    providers_for(text)
+                self.assertNotIn("synthetic", str(err.exception))
+        with self.assertRaises(ValueError):
+            providers_for(b'{"providers":{"BRAVE_API_KEY":"' + b"a" * (1024 * 1024) + b'"}}')
+        with self.assertRaises(ValueError):
+            providers_for(b"\xff")
+
+    def test_server_requires_tailnet_and_a_valid_provider_mapping(self):
+        from research_cli.hosted.server import Server
+
+        address = ("127.0.0.1", 0)
+        settings = {"BRAVE_API_KEY": "synthetic-brave-key"}
+        with self.assertRaises(ValueError):
+            Server(address, callers_for(account("one", secrets.token_urlsafe(32))), providers=settings)
+        with self.assertRaises(ValueError):
+            Server(address, None, tailnet=True, providers={})
+        for invalid in ({"UNKNOWN_KEY": "synthetic"}, {"BRAVE_API_KEY": ""},
+                        {"BRAVE_API_KEY": " synthetic"}, {"BRAVE_API_KEY": 3}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError) as err:
+                    Server(address, None, tailnet=True, providers=invalid)
+                self.assertNotIn("synthetic", str(err.exception))
+        with Server(address, None, tailnet=True, providers=settings) as server:
+            self.assertEqual(server.providers, settings)
 
 
 class WorkerTests(unittest.TestCase):
@@ -244,6 +345,47 @@ class TailnetTests(unittest.TestCase):
             fresh = {"X-Research-Scope": secrets.token_hex(32)}
             self.assertEqual(request(address, "/v1/jobs", headers=fresh, body=body)[0], 429)
         self.assertEqual(seen, [{}, {}])
+
+
+class TailnetProviderTests(unittest.TestCase):
+    def test_tailnet_providers_are_filtered_per_operation_and_never_leak(self):
+        settings = {"BRAVE_API_KEY": "synthetic-brave-key", "EXA_API_KEY": "synthetic-exa-key",
+                    "TELEGRAM_SESSION": "synthetic-message-session"}
+        seen = []
+        serial = [0]
+
+        def capture(argv, environ, directory, seconds):
+            seen.append(environ)
+            serial[0] += 1
+            file_id = f"{serial[0]:032x}"
+            (directory / "item").write_bytes(b"abc")
+            return {"result": {"file_id": file_id}, "files": {file_id: "item"}, "partial": False}
+
+        scope = secrets.token_hex(32)
+        headers = {"X-Research-Scope": scope}
+        other = {"X-Research-Scope": secrets.token_hex(32)}
+        with redirect_stderr(io.StringIO()) as logs, serve(
+            None, tailnet=True, providers=settings, runner=capture
+        ) as address:
+            for argv, expected in (
+                (["brave", "search", "same"], {"BRAVE_API_KEY": "synthetic-brave-key"}),
+                (["exa", "search", "same"], {"EXA_API_KEY": "synthetic-exa-key"}),
+                (["telegram", "catalogs"], {}),
+            ):
+                with self.subTest(argv=argv):
+                    status, job = request(address, "/v1/jobs", body={"argv": argv}, headers=headers)
+                    self.assertEqual(status, 202)
+                    path = f'/v1/jobs/{job["id"]}?wait=10'
+                    self.assertEqual(request(address, path, headers=other)[0], 404)
+                    status, terminal = request(address, path, headers=headers)
+                    self.assertEqual((status, terminal["status"]), (200, "succeeded"))
+                    self.assertEqual(seen.pop(), expected)
+                    file_path = "/v1/files/" + terminal["result"]["file_id"]
+                    self.assertEqual(request(address, file_path, headers=other)[0], 404)
+                    self.assertEqual(request(address, file_path)[0], 401)
+                    self.assertNotIn("synthetic", str(job) + str(terminal))
+            self.assertEqual(request(address, "/v1/jobs", body={"argv": ["brave", "search", "q"]})[0], 401)
+            self.assertNotIn("synthetic", logs.getvalue())
 
 
 class ApiTests(unittest.TestCase):

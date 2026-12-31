@@ -42,12 +42,15 @@ Use the process environment supplied by the operator:
   `X-Research-Scope` for each invocation and reuses it for that job, waits and
   downloads. The scope is not a user identity. Do not log or share it.
 
-Do not mix modes. A network-only service has no provider credentials or personal
-sessions. Use `telegram catalogs` or a public `x thread`; commands requiring keys
-return `missing_key`. `capabilities` lists supported commands, not account access.
-Only a service with a caller registry can use operator-provisioned accounts, via
-bearer access or an identity-aware private edge. The client uses no proxy and
-follows no redirects.
+Do not mix modes. A network-only service may be keyless, or the operator may
+configure one service-level provider file for it. If the service is keyless, use
+`telegram catalogs` or a public `x thread`; commands requiring keys return
+`missing_key`. If it has provider settings, all tailnet invocations share that
+configured service account/session set, and each job receives only the settings
+for its operation. Clients never send provider keys. `capabilities` lists
+supported commands, not account access. Only a service with a caller registry can
+use per-caller accounts, via bearer access or an identity-aware private edge. The
+client uses no proxy and follows no redirects.
 
 The service receives your queries, URLs and provider arguments. Never include
 secrets or local paths in them. Run `research-cli capabilities` to check the service

@@ -76,21 +76,32 @@ def unique_object(pairs: list[tuple]) -> dict:
     return result
 
 
+def _provider_settings(value: object, *, required: bool = False) -> dict[str, str]:
+    if not isinstance(value, dict) or not value.keys() <= _ALLOWED:
+        raise ValueError("unknown provider setting")
+    if required and not value:
+        raise ValueError("expected provider settings")
+    for setting in value.values():
+        if not isinstance(setting, str) or not setting or not setting.isprintable() or setting != setting.strip():
+            raise ValueError("invalid provider setting")
+    return value
+
+
+def validate_providers(value: object) -> dict[str, str]:
+    """Validate a service-level provider mapping; it must hold at least one allowed setting."""
+    return dict(_provider_settings(value, required=True))
+
+
 def _caller(entry: dict, trusted_ingress: bool) -> Caller:
     key = "login" if trusted_ingress else "token_sha256"
     if not isinstance(entry, dict) or set(entry) != {"id", key, "providers"}:
         raise ValueError("unexpected caller fields")
-    caller = Caller(entry["id"], entry[key], entry["providers"])
+    caller = Caller(entry["id"], entry[key], _provider_settings(entry["providers"]))
     if not isinstance(caller.id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", caller.id):
         raise ValueError("invalid caller ID")
     pattern = r"[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,189}" if trusted_ingress else r"[0-9a-f]{64}"
     if not isinstance(caller.identity, str) or not re.fullmatch(pattern, caller.identity):
         raise ValueError("invalid identity")
-    if not isinstance(caller.providers, dict) or not caller.providers.keys() <= _ALLOWED:
-        raise ValueError("unknown provider setting")
-    for value in caller.providers.values():
-        if not isinstance(value, str) or not value or not value.isprintable() or value != value.strip():
-            raise ValueError("invalid provider setting")
     return caller
 
 
@@ -113,3 +124,15 @@ def load_callers(path: Path, *, trusted_ingress: bool = False) -> Callers:
         if len(set(sessions)) != len(sessions):
             raise ValueError("personal sessions cannot be shared across callers")
     return Callers(callers, trusted_ingress=trusted_ingress)
+
+
+def load_providers(path: Path) -> dict[str, str]:
+    """Load the single service-level provider file for a private tailnet service."""
+    with path.open("rb") as source:
+        raw = source.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise ValueError("configuration too large")
+    document = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    if not isinstance(document, dict) or set(document) != {"providers"}:
+        raise ValueError("expected a provider configuration")
+    return validate_providers(document["providers"])

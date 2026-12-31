@@ -14,10 +14,13 @@ or manual server command is required. The [branch pilot](../.github/workflows/ho
 can test a build but cannot deploy it.
 
 For [private Tailscale access](HOSTED/operations.md#private-tailscale-network),
-use the existing HTTPS edge. There is no second sign-in. This mode has **no
-provider credentials**: try `research-cli telegram catalogs`. Commands that need
-an account still require the native CLI or a separately configured service.
-The proxy's identity never selects a personal account.
+use the existing HTTPS edge. There is no second sign-in. The operator may mount
+one protected provider JSON file and start the service with `--tailnet --providers PATH`.
+Then all tailnet callers share that service account/session set, and each job
+still receives only the settings its operation needs. Without the file the service
+is keyless: `research-cli telegram catalogs` works, and commands that need an
+account return `missing_key`. The proxy's identity never selects a personal account.
+Clients never send provider keys.
 
 The operator manages [delivery and recovery](HOSTED/operations.md#automatic-delivery-and-recovery),
 including enrollment, private routing and image access. A successful build alone
