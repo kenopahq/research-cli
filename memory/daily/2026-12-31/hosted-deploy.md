@@ -99,3 +99,22 @@ Owner: repository
 - [branch: main] [rev: 2c584d7cf2ae] Memory: reviewed; unchanged.
 - [branch: main] [rev: 2c584d7cf2ae] Lessons: reviewed; no new lessons.
 - [branch: main] [rev: 2c584d7cf2ae] Decisions: reviewed; updated.
+
+## Context d72dd22fecfa
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: d72dd22fecfa0d9f4ed9517bf28fb847e8ea5a66
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: d72dd22fecfa] Recorded the user correction: ask operator-infra-delivery for registry privacy and KCD/H1 access; do not ask the user. Requested operator verification for dublok/research-cli on main d72dd22.
+- [branch: main] [rev: d72dd22fecfa] Memory: reviewed; unchanged.
+- [branch: main] [rev: d72dd22fecfa] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: d72dd22fecfa] Decisions: reviewed; no new decisions.
