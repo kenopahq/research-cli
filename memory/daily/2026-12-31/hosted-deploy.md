@@ -118,3 +118,22 @@ Owner: repository
 - [branch: main] [rev: d72dd22fecfa] Memory: reviewed; unchanged.
 - [branch: main] [rev: d72dd22fecfa] Lessons: reviewed; no new lessons.
 - [branch: main] [rev: d72dd22fecfa] Decisions: reviewed; no new decisions.
+
+## Context a1a2d6b54eea
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: a1a2d6b54eeada256c02098e9257577615ddc2fa
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: a1a2d6b54eea] Operator-infra-delivery rechecked the user-directed registry request: it cannot confirm private visibility or managed publisher/H1 access, and no authorized registry owner is reachable through the available operator path. Publication and activation remain off; the bootstrap condition is unchanged.
+- [branch: main] [rev: a1a2d6b54eea] Memory: reviewed; unchanged.
+- [branch: main] [rev: a1a2d6b54eea] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: a1a2d6b54eea] Decisions: reviewed; no new decisions.
