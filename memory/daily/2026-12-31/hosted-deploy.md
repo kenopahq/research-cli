@@ -156,3 +156,22 @@ Owner: repository
 - [branch: main] [rev: c22af803e0bf] Memory: reviewed; unchanged.
 - [branch: main] [rev: c22af803e0bf] Lessons: reviewed; no new lessons.
 - [branch: main] [rev: c22af803e0bf] Decisions: reviewed; no new decisions.
+
+## Context 808449004209
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: 80844900420946f2f1d215b30511a7409dc0def5
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: 808449004209] Updated the hosted Research skill to be API-only, point to https://research.h1.niyz.com with Tailscale auth, and remove native CLI and feedback instructions.
+- [branch: main] [rev: 808449004209] Memory: reviewed; unchanged.
+- [branch: main] [rev: 808449004209] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: 808449004209] Decisions: reviewed; no new decisions.

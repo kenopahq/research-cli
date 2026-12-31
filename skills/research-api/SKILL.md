@@ -1,12 +1,17 @@
 ---
 name: research-cli
 description: >
-  Use the hosted Research CLI to search the web, find papers, read pages, and
-  look up public Reddit, X and Telegram posts. Run independent, relevant searches
-  in parallel and cite original sources. Requires a configured Research API v1.
+  MUST USE the hosted Research API for search, research, lookup, or citation
+  tasks across web, papers, Reddit, X and Telegram. Use the bundled
+  standard-library client against the private Tailscale API; do not invoke a
+  native research-cli binary or vendor MCP. Run independent searches in parallel
+  and cite original sources.
 ---
 
 # Research CLI · hosted
+
+Use the hosted API only. Do not invoke a native `research-cli` binary, install
+packages, or load provider keys.
 
 ## Install and connect
 
@@ -41,6 +46,9 @@ Use the process environment supplied by the operator:
   sends neither a bearer token nor a login header. It generates a fresh, private
   `X-Research-Scope` for each invocation and reuses it for that job, waits and
   downloads. The scope is not a user identity. Do not log or share it.
+
+For the deployed H1 service, use `RESEARCH_API_URL=https://research.h1.niyz.com`,
+`RESEARCH_API_AUTH=tailscale`, and leave `RESEARCH_API_TOKEN` unset.
 
 Do not mix modes. A network-only service may be keyless, or the operator may
 configure one service-level provider file for it. If the service is keyless, use
@@ -129,6 +137,5 @@ job, protocol or save failure. The server deadline is at most 120 seconds; the c
 allows 150 seconds for submission, waiting and file transfers. Do not blindly
 resubmit a timed-out job.
 
-Feedback and login never go to the API. For actionable feedback, use the separate
-native `research-cli feedback preview` offline with synthetic summaries only. If
-that native command is unavailable, keep the summary unsent.
+Feedback and login are not available through the hosted API. Do not invoke a
+native CLI or send credentials. Keep any feedback summary unsent.
