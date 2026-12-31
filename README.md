@@ -41,7 +41,7 @@ pip install -e .
 # or: PYTHONPATH=src python -m research_cli --help
 ```
 
-Every push to `main` bumps **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publishes a GitHub Release. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor).
+Ordinary pushes to `main` bump **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publish a GitHub Release. The reserved `deploy(hosted):` prefix on the tip commit selects the [hosted API path](docs/HOSTED/operations.md#publication-and-recovery-separate-authorization) instead. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor).
 
 Standalone binaries and `research-cli.pyz` check for a newer release **after** ordinary commands, including `--version`. Once the background update finishes, later invocations use the new file. `research-cli --self-update` runs the updater in the foreground. `RESEARCH_CLI_NO_UPDATE=1` disables background updates. For pip installs, `--self-update` prints an upgrade command instead.
 

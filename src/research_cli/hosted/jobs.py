@@ -136,7 +136,7 @@ class Jobs:
     def __init__(self, runner: Runner, *, deadline: float = 120, workers: int = 4,
                  queue_size: int = 32, per_owner: int = 2, rate: int = 60,
                  ttl: float = 900, cache_ttl: float = 30, max_jobs: int = 256,
-                 max_bytes: int = 128 * 1024 * 1024):
+                 max_bytes: int = 128 * 1024 * 1024, shared_limits: bool = False):
         if any(n < 1 for n in (workers, queue_size, per_owner, rate, max_jobs)):
             raise ValueError("Job limits must be positive")
         if not all(map(math.isfinite, (deadline, ttl, cache_ttl))) or min(deadline, ttl) <= 0 or cache_ttl < 0:
@@ -146,6 +146,7 @@ class Jobs:
         self._runner = runner
         self._deadline, self._ttl, self._cache_ttl = deadline, ttl, cache_ttl
         self._queue_size, self._per_owner, self._rate = queue_size, per_owner, rate
+        self._shared_limits = shared_limits
         self._max_jobs, self._max_bytes = max_jobs, max_bytes
         self._cv = Condition()
         self._closed = False
@@ -167,14 +168,16 @@ class Jobs:
             raise Busy
         argv, environ = argv.copy(), environ.copy()
         key = _search_key(argv, environ)
+        # Network scopes isolate jobs, files and cache entries, not admission budgets.
+        budget = "" if self._shared_limits else owner
         with self._cv:
             now = monotonic()
             self._expire(now)
             for name in [name for name, times in self._rates.items() if times[-1] <= now - 60]:
                 del self._rates[name]
-            if self._closed or (owner not in self._rates and len(self._rates) >= 1024):
+            if self._closed or (budget not in self._rates and len(self._rates) >= 1024):
                 raise Busy
-            times = self._rates.get(owner, deque())
+            times = self._rates.get(budget, deque())
             while times and times[0] <= now - 60:
                 times.popleft()
             if len(times) >= self._rate:
@@ -188,7 +191,7 @@ class Jobs:
             if cached is None and len(self._queue) >= self._queue_size:
                 raise Busy
             times.append(now)
-            self._rates[owner] = times
+            self._rates[budget] = times
             job = _Job(owner, now + self._deadline, argv[:1] == ["telegram"], cache_key=key)
             self._jobs[job.id] = job
             if cached is None:
@@ -268,7 +271,7 @@ class Jobs:
                 self._finish(job, now, _TIMEOUT, {})
 
     def _ready(self, job: _Job) -> bool:
-        active = [j for j in self._active.values() if j.owner == job.owner]
+        active = [j for j in self._active.values() if self._shared_limits or j.owner == job.owner]
         return len(active) < self._per_owner and not (job.telegram and any(j.telegram for j in active))
 
     def _take(self) -> _Request | None:

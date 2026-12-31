@@ -1,8 +1,15 @@
-# Release lifecycle (every push to `main`)
+# Native release lifecycle
 
 <!-- Moved verbatim from AGENTS.md; AGENTS.md links here. -->
 
 Source of truth: [`.github/workflows/release.yml`](../.github/workflows/release.yml) + [`scripts/semver.py`](../scripts/semver.py). Do not invent a second process.
+
+This applies to manual native releases and ordinary pushes to `main`. For a
+service-only push, the tip commit subject starts with `deploy(hosted):`. That
+push skips the native release, even if the image publisher is disabled. Normal
+CI still runs. This keeps the [hosted image](HOSTED/operations.md#publication-and-recovery-separate-authorization)
+and the checks that approved it on the same revision. Do not use the prefix for
+a native release.
 
 | Step | Job | What happens |
 |------|-----|----------------|

@@ -36,23 +36,30 @@ def event_id(value: object) -> int:
 
 
 def checks_run(source: str, source_id: int, sha: str) -> dict[str, int]:
-    # The pinned workflow checks the configured workflow ID. Use the actual trigger,
-    # not a more recent run found by searching for the same SHA or workflow name.
-    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "Not a workflow_run")
+    # Bind the actual trigger, not a later run found by SHA or workflow name.
+    require(
+        os.environ["GITHUB_EVENT_NAME"] == "workflow_run" and os.environ["GITHUB_REF"] == "refs/heads/main"
+        and os.environ["RESEARCH_HOSTED_ENABLED"] == "true",
+        "Expected an enabled main workflow_run",
+    )
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     run = event["workflow_run"]
-    workflow = event["workflow"]
-    for repo in (event["repository"], run["repository"], run["head_repository"]):
+    workflow = event.get("workflow", {})
+    require(isinstance(run, dict) and isinstance(workflow, dict), "Invalid workflow metadata")
+    # Require the event and head repositories. Check duplicate metadata wherever supplied.
+    for repo in (event["repository"], run.get("repository", event["repository"]), run["head_repository"]):
         require(
             repo["full_name"] == source and event_id(repo["id"]) == source_id,
             "Unexpected source repository",
         )
+    for key, expected in (("name", "Checks"), ("path", CHECKS_PATH)):
+        values = [obj[key] for obj in (workflow, run) if key in obj]
+        require(values and all(value == expected for value in values), f"Missing or wrong workflow {key}")
     require(
         event["action"] == run["status"] == "completed" and run["conclusion"] == "success"
         and run["event"] == "push" and run["head_branch"] == "main"
-        and run["head_sha"] == sha and run["name"] == workflow["name"] == "Checks"
-        and run["path"] == workflow["path"] == CHECKS_PATH
-        and event_id(run["workflow_id"]) == event_id(workflow["id"]),
+        and run["head_sha"] == sha and event_id(run["workflow_id"]) == env_id("RESEARCH_CHECKS_ID")
+        and ("id" not in workflow or event_id(workflow["id"]) == run["workflow_id"]),
         "Expected successful Checks for this main push",
     )
     return {

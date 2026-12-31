@@ -31,9 +31,9 @@ TOPICS = {
                "path to the sibling script: python3 -I -S /path/to/research_cli.py --help. "
                "Or install the executable as research-cli on PATH.",
     "keys": "Set RESEARCH_API_URL to the trusted HTTPS origin. By default, set RESEARCH_API_TOKEN "
-            "in the environment. Only for a protected identity-aware edge, set RESEARCH_API_AUTH=tailscale "
-            "and unset RESEARCH_API_TOKEN instead. Never pass credentials as arguments. "
-            "The operator manages provider keys, cookies and sessions.",
+            "in the environment. For a trusted private Tailscale edge, set RESEARCH_API_AUTH=tailscale "
+            "and unset RESEARCH_API_TOKEN instead. Network-only access has no provider credentials or "
+            "personal sessions. Never pass credentials as arguments.",
 }
 # Only exact, non-credential provider options may cross the boundary. The server
 # still parses the original values and enforces each operation's own options.
@@ -204,10 +204,12 @@ class API:
     def __init__(self):
         self.url = origin(os.environ.get("RESEARCH_API_URL", ""))
         self.token = os.environ.get("RESEARCH_API_TOKEN")
+        self.scope = None
         auth = os.environ.get("RESEARCH_API_AUTH", "bearer")
         if auth == "tailscale":
             if self.url.scheme != "https" or self.token is not None:
                 usage("Tailscale mode requires HTTPS and an unset RESEARCH_API_TOKEN.")
+            self.scope = secrets.token_hex(32)
         elif auth != "bearer":
             usage("RESEARCH_API_AUTH must be bearer or tailscale.")
         elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,256}", self.token or ""):
@@ -219,6 +221,8 @@ class API:
         connection = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         conn = connection(self.url.hostname, self.url.port or (443 if secure else 80), timeout=20)
         headers = {"Authorization": "Bearer " + self.token} if self.token else {}
+        if self.scope and path not in ("/healthz", "/v1/capabilities"):
+            headers["X-Research-Scope"] = self.scope
         data = None
         if argv is not None:
             headers["Content-Type"] = "application/json"
@@ -307,7 +311,7 @@ def downloads(result, search):
 def fetch(api, argv, destination):
     result, partial = api.run(argv)
     serialized = json.dumps(result, ensure_ascii=False, allow_nan=False)
-    if api.token and api.token in serialized:
+    if any(secret and secret in serialized for secret in (api.token, api.scope)):
         raise Failure("Refusing an unsafe API response.")
     files = []
     if destination is not None:

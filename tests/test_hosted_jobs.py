@@ -139,6 +139,30 @@ class HostedJobsTests(unittest.TestCase):
         self.offset += 61
         self.run_job(jobs)
 
+    def test_shared_limits_apply_to_new_owners_without_sharing_results(self):
+        entered, release = Barrier(3, timeout=3), Event()
+
+        def runner(argv, environ, directory, remaining):
+            if argv[-1] in ("first", "second"):
+                entered.wait()
+                release.wait(5)
+            return success()
+
+        jobs = self.jobs(runner, shared_limits=True, workers=4, per_owner=2, rate=4)
+        self.addCleanup(release.set)
+        jobs.submit("one", ["telegram", "search", "first"], {})
+        telegram = jobs.submit("two", ["telegram", "search", "pending"], {})
+        jobs.submit("three", ["brave", "search", "second"], {})
+        entered.wait()
+        web = jobs.submit("four", SEARCH, {})
+        with self.assertRaises(Busy):
+            jobs.submit("five", SEARCH, {})
+        for owner, job in (("two", telegram), ("four", web)):
+            self.assertEqual(jobs.get(owner, job["id"], wait=.05)["status"], "queued")
+            self.assertIsNone(jobs.get("one", job["id"]))
+        release.set()
+        self.assertEqual(jobs.get("four", web["id"], wait=3)["status"], "succeeded")
+
     def test_simultaneous_submissions_cannot_exceed_either_owners_limit(self):
         jobs = self.jobs(lambda *_: success(), rate=3)
         start = Barrier(8, timeout=3)

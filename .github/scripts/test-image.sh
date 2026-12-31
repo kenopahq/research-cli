@@ -2,8 +2,13 @@
 set -euo pipefail
 export LC_ALL=C
 
+pull=true
+if [[ ${1-} == --local ]]; then
+    pull=false
+    shift
+fi
 if (( $# != 3 )); then
-    echo 'Usage: test-image.sh IMAGE DIGEST SHA' >&2
+    echo 'Usage: test-image.sh [--local] IMAGE DIGEST SHA' >&2
     exit 2
 fi
 image=$1 digest=$2 sha=$3
@@ -15,11 +20,14 @@ if [[ ! $image =~ ^docker\.io/$component/$component$ || ${#image} -gt 255 ||
 fi
 
 ref="$image@$digest"
-docker pull --platform linux/amd64 "$ref"
+if [[ $pull == true ]]; then
+    docker pull --platform linux/amd64 "$ref"
+fi
 # Preserve any trailing newlines in the label across shell command substitution.
-revision=$(docker image inspect --format '{{ json (index .Config.Labels "org.opencontainers.image.revision") }}' "$ref")
-if [[ $revision != "\"$sha\"" ]]; then
-    echo 'The pulled image revision does not match the checked commit.' >&2
+format='{{.Os}}/{{.Architecture}} {{ json (index .Config.Labels "org.opencontainers.image.revision") }}'
+details=$(docker image inspect --format "$format" "$ref")
+if [[ $details != "linux/amd64 \"$sha\"" ]]; then
+    echo 'The pulled image platform or revision does not match the checked build.' >&2
     exit 1
 fi
 python3 scripts/smoke-hosted.py "$ref"

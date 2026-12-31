@@ -1,0 +1,131 @@
+name: Image
+
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha }}
+  IMAGE: ${{ vars.RESEARCH_API_IMAGE }}
+  RESEARCH_HOSTED_ENABLED: ${{ vars.RESEARCH_HOSTED_ENABLED }}
+  RESEARCH_CHECKS_ID: ${{ vars.RESEARCH_CHECKS_ID }}
+
+jobs:
+  validate:
+    if: >-
+      vars.RESEARCH_HOSTED_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.workflow_id == vars.RESEARCH_CHECKS_ID
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      publish: ${{ steps.validate.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS_RUN_ID: ${{ github.event.workflow_run.id }}
+          CHECKS_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # Read the exact default-branch commit, not an optional webhook message.
+          message=$(git log -1 --format=%B HEAD)
+          [[ $message == 'deploy(hosted):'* ]] || exit 0
+          python3 -I -S .github/scripts/image_evidence.py check
+          # A successful run must not stand in for a skipped Checks job.
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECKS_RUN_ID/attempts/$CHECKS_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "checks") | .conclusion')
+          test "$result" = success
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: validate
+    if: needs.validate.outputs.publish == 'true'
+    environment: research-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and smoke the local image without registry credentials
+        run: |
+          set -euo pipefail
+          candidate="research-api:$SHA"
+          docker build --platform linux/amd64 --build-arg REVISION="$SHA" --tag "$candidate" .
+          python3 -I -S scripts/smoke-hosted.py "$candidate"
+          docker tag "$candidate" "$IMAGE:$SHA"
+      - name: Recheck main after the build and any environment approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          test "$tip" = "$SHA"
+      - id: registry
+        name: Push to the private repository and pull the exact digest
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.RESEARCH_DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.RESEARCH_DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          export -n DOCKERHUB_USERNAME DOCKERHUB_TOKEN
+          config=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")
+          export DOCKER_CONFIG="$config"
+          cleanup() {
+            trap - EXIT
+            local status=0
+            docker logout >/dev/null 2>&1 || status=$?
+            rm -f -- "${DOCKER_CONFIG:?}/config.json"
+            rmdir -- "$DOCKER_CONFIG"
+            return "$status"
+          }
+          trap cleanup EXIT
+          trap 'exit 1' INT TERM HUP
+          docker login --username "${DOCKERHUB_USERNAME:?}" --password-stdin <<< "${DOCKERHUB_TOKEN:?}" >/dev/null 2>&1
+          unset DOCKERHUB_USERNAME DOCKERHUB_TOKEN
+          report=$(docker push "$IMAGE:$SHA" 2>&1)
+          summary="^${SHA}: digest: (sha256:[0-9a-f]{64}) size: [1-9][0-9]*$"
+          digest=
+          while IFS= read -r line; do
+            [[ $line == *digest:* ]] || continue
+            [[ -z $digest && $line =~ $summary ]] || exit 1
+            digest=${BASH_REMATCH[1]}
+          done <<< "$report"
+          test -n "$digest"
+          docker pull --platform linux/amd64 "$IMAGE@$digest" >/dev/null 2>&1
+          cleanup
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Verify the local digest after removing Docker credentials
+        env:
+          DIGEST: ${{ steps.registry.outputs.digest }}
+        run: .github/scripts/test-image.sh --local "$IMAGE" "$DIGEST" "$SHA"
+      - name: Recheck main and write evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.registry.outputs.digest }}
+        run: python3 -I -S .github/scripts/image_evidence.py write "$RUNNER_TEMP/image-evidence.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-evidence-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image-evidence.json
+          if-no-files-found: error
+          retention-days: 90

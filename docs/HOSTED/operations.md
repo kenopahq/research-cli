@@ -17,10 +17,10 @@ python3 -I -S scripts/bundle-hosted.py dist/research-cli-v1.tar.gz
 ```
 
 Builds fetch base images and Python dependencies. The checks stage runs its
-fixture suite without external networking. The smoke uses the runtime image's
-default command, a temporary caller, no host port, no external network, no vendor
-keys and no image pull. It checks liveness, anonymous rejection, authenticated
-capabilities and a worker's expected `missing_key`. It removes its own container.
+fixture suite without external networking. The smoke runs the same image twice
+without publishing ports, networking, vendor keys or image pulls. It checks the
+default bearer command with a temporary caller, then the private network command
+with an offline catalog job and a second invocation that cannot read the result.
 This proves neither HTTPS ingress nor a real upstream account.
 
 The bundler refuses an existing output and prints the archive SHA-256. For a CI
@@ -40,15 +40,44 @@ are local. Do not put this copy over the native skill. For a non-Docker regressi
 run, use the [project tests](../../README.md#tests) with a clean home. They check
 the packaged pair, not just imports from the checkout.
 
-## Choose one identity mode
+## Choose one access mode
 
-The service reads one UTF-8 JSON registry at startup. Keep it outside Git and
+Use a single instance behind a private HTTPS edge. Bound request rates, sizes,
+concurrent connections and absolute read time there. Allow the [job wait and
+transfer budgets](api.md#single-instance-limits). Do not log request bodies,
+URLs, headers, identities, provider errors or file contents. Child processes
+separate job lifetimes and environments but share a service UID.
+
+### Private Tailscale network
+
+Reuse the existing Tailscale-only HTTPS route to a dedicated loopback port.
+In the service container, override the default command with:
+
+```bash
+python -m research_cli.hosted --bind 0.0.0.0 --port 8080 --tailnet
+```
+
+`0.0.0.0` is **inside** the isolated container only. Publish the backend only on
+host `127.0.0.1`, never on a public interface. Restrict the route to authorized
+tailnet peers. The backend does not verify Tailscale membership itself. Do not
+use a public forwarding service, shared container network or host networking.
+Retain the [container resource and privilege limits](../../compose.yaml), but
+omit the registry mount and `--config`. No login proxy or Unix socket is needed.
+
+Set `RESEARCH_API_URL` to the private HTTPS origin, set
+`RESEARCH_API_AUTH=tailscale` and unset `RESEARCH_API_TOKEN`. Forward the
+[invocation scope](api.md#requests) unchanged. It protects jobs and files; it
+does not identify a person. The service ignores login assertions and uses no
+provider keys, accounts or sessions. Use the native CLI for account-backed work.
+
+### Account-backed alternatives
+
+Only these modes use a UTF-8 JSON registry at startup. Keep it outside Git and
 the image; provision it through the operator's secret store. Use a protected
 parent and a read-only mount readable by the service UID (10001 in the image).
 File-backed Compose secrets can retain host ownership. Validate access as the
 service user; do not make real secrets world-readable. Replace the mount and
-restart to revoke or rotate access. Never log request bodies, raw URLs, headers,
-identities, provider errors or file contents at the edge.
+restart to revoke or rotate access.
 
 The top-level object has exactly one field, `callers`, a list of 1–256 objects
 (maximum document size 1 MiB). Each requires a unique `id` of 1–64 ASCII letters,
@@ -64,7 +93,7 @@ Never reuse personal X, Telegram or TGStat sessions across callers.
 the lowercase hex SHA-256 of a distinct random token generated with
 `secrets.token_urlsafe(32)`, not a password. Deliver only that caller's token via
 their secret manager as `RESEARCH_API_TOKEN`. Leave `RESEARCH_API_AUTH` unset.
-The client sends one bearer header. A TCP listener rejects login assertions.
+The client sends one bearer header. The bearer listener rejects login assertions.
 Use `RESEARCH_API_URL` with an HTTPS origin; HTTP is limited to literal loopback.
 
 The [standalone Compose example](../../compose.yaml) expects `RESEARCH_API_IMAGE`
@@ -96,24 +125,25 @@ python -m research_cli.hosted --config /run/secrets/research_callers \
   --tailscale-socket /run/research-edge/api.sock
 ```
 
-Provide a dedicated writable 0700 directory owned by the service. Only the
-identity proxy may share the socket (0600); use a matching isolated UID or the
-operator's equivalent protected bridge. Use a Unix-socket health check in place
-of the standalone TCP check. No public ingress or fallback to a common account.
-Limit request rates, sizes, concurrent connections and absolute read time at
-the edge. Allow the [job wait and transfer budgets](api.md#single-instance-limits).
-Use a single instance. Child processes separate job lifetimes and environments;
-they share a service UID and are not sandboxes for untrusted code.
+Provide a dedicated writable 0700 directory owned by the service. Give only the
+identity proxy a read-only mount of the **directory**, not the socket inode or
+the registry. Match the mapped UID of the service, including on rootless Docker;
+group access is insufficient for the 0600 socket. Use a fresh directory at
+rollout. An unclean shutdown can leave a stale socket; never remove a live one.
+Replace the TCP health check with `GET /healthz` over the private Unix socket.
+Do not publish a TCP port or fall back to a common account.
 
 ## Prove readiness and monitor
 
-1. Check `/healthz` for `200 {"ok":true}` and run `capabilities` from the exact
-   extracted pair through the real private edge. An empty registry must fail to
-   start. Unauthenticated or unknown callers must not reach jobs or files.
-2. Verify two distinct users with separately approved test accounts. The same
-   query must use their respective accounts. Confirm that user B receives 404 for
-   user A's job and file. Check a public-only download and a partial-result warning.
-3. After the operator authorizes provider quota, run the functional monitor from
+1. Check `/healthz` for `200 {"ok":true}`. Run `capabilities` and `telegram catalogs`
+   from the exact extracted pair through the private edge. Verify that TLS validates
+   for that name and no public route or non-loopback backend port exists.
+2. With `--tailnet`, check missing scope (`401`) and another invocation's job
+   (`404`). Use fixtures for download isolation. With a registry, verify rejection
+   of empty configurations and unknown callers, then use two approved test accounts
+   to check distinct credentials, cross-account `404` for jobs and files, a public
+   download and a partial-result warning.
+3. Only for enrolled accounts, after quota approval, run the functional monitor from
    the pinned checkout with the monitor's own client environment:
    `python3 -I -S scripts/probe-hosted.py brave exa telegram`. Select only enrolled
    providers. This makes real searches. It emits only provider booleans and exits
@@ -127,25 +157,32 @@ they share a service UID and are not sandboxes for untrusted code.
 
 ## Publication and recovery (separate authorization)
 
-The [Checks](../../.github/hosted-workflows/checks.yml) and
-[Image](../../.github/hosted-workflows/image.yml) files are **inactive templates**.
-The public source cannot consume private reusable workflows. Do not attach a
-privileged runner to untrusted public code. The delivery owner must first provide
-a compatible, isolated publishing arrangement. Do not make a private workflow
-public or change repository visibility as a workaround.
+The public repository owns [Checks](../../.github/workflows/checks.yml) and
+[Image](../../.github/workflows/image.yml). They run on disposable GitHub-hosted
+Ubuntu runners. Do not connect a privileged self-hosted runner to this public
+repository. The private reusable workflow examples under `.github/hosted-workflows/`
+are not active and must not be copied over the public workflows.
 
-* Coordinate with the native [release workflow](../../.github/workflows/release.yml):
-  a main push currently also advances the branch and tags a native version. The
-  [evidence script](../../.github/scripts/image_evidence.py) rejects a stale head.
-  Resolve the release ordering before enabling any image publisher; never bypass
-  the revision checks.
-* Only after approval and enrollment, install the two reviewed callers together
-  under `.github/workflows/`, preserving their names and matching full pins. Confirm
-  numeric workflow IDs, the approved runner and the Image-only Docker Hub grants.
-  Supply `RESEARCH_CHECKS_ID` and an untagged `RESEARCH_API_IMAGE` repository.
-  Leave `RESEARCH_HOSTED_ENABLED` off until all prerequisites are met.
-* The intended chain is main push → Checks → successful same-repository Image
-  trigger → push candidate → [pull and test the exact digest](../../.github/scripts/test-image.sh).
+* Reserve the prefix `deploy(hosted):` at the start of the **tip commit** subject
+  for authorized service-only pushes to `main`. It skips the [native release](../../.github/workflows/release.yml),
+  which would otherwise advance `main` during the image build. A normal push or
+  a manual native release still uses the native workflow. Do not mix the two.
+* For initial registration leave `RESEARCH_HOSTED_ENABLED` unset. After the
+  workflow files are registered, give the operator the numeric repository,
+  Checks and Image workflow IDs. A pilot ID, run ID or branch build is not a
+  substitute. Set `RESEARCH_CHECKS_ID` to the Checks workflow ID and
+  `RESEARCH_API_IMAGE` to the approved private `docker.io/namespace/name` with
+  no tag or digest. Do not infer the destination from the source repository.
+* Restrict the `research-image` GitHub environment to the `main` branch before
+  granting its publisher `RESEARCH_DOCKERHUB_USERNAME` and `RESEARCH_DOCKERHUB_TOKEN`.
+  Keep those names out of repository and organization secrets. Do not pass them
+  to the build, test scripts, client or service. Confirm the repository already
+  exists, is private and has scoped push and host pull grants. Only then set `RESEARCH_HOSTED_ENABLED`
+  to `true` and use an explicit service-only push. Enabling a variable alone
+  does not publish an image. The [evidence script](../../.github/scripts/image_evidence.py)
+  rejects a stale head; never bypass that check.
+* The chain is main push → Checks → same-repository Image → push the full-SHA tag
+  → pull its exact digest while authenticated → log out → [test the local digest](../../.github/scripts/test-image.sh).
   The delivery controller needs valid, current v1 evidence tying both run IDs and
   attempts to that SHA and digest. A pushed tag is not a deployment. The operator
   owns enrollment, vault mounts, the service adapter, digest pin and deployment
