@@ -76,7 +76,7 @@ enrolled main session; nothing runs headless:
 - Every job and agent runs on the session's provider, model and effort; no
   agent file or config chooses another (a file that pins a model is refused
   and `.agents/models.json` is not read). `jobBudgetTokens` in the plugin's
-  configuration (default 2,000,000) caps a job and its descendants in tokens;
+  configuration (default 20,000,000) caps a job and its descendants in tokens;
   missing usage is unknown, not zero.
 - `/kit status` says whether this checkout is enrolled;
   `/kit recover` closes the records of a Host that died. Each job's

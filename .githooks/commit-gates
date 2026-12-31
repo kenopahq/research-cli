@@ -37,26 +37,36 @@ FIXES=()  # FIXES[i]: the way forward a gate printed under REFUSED[i]'s reason, 
 SIZED='[Ss]ize-hard|[Hh]ard maximum|at split review|size-split|\[ratchet\]|size-baseline|(has|is) [0-9]+ (lines|bytes).*max |exceeds [0-9,]+ (lines|bytes|words)|[0-9] (lines|bytes|words) > ?[0-9]|forgotten AGENTS\.md: |no AGENTS\.md command row'
 PRIVATE="(pass(word|wd|phrase)?|pwd|secret|token|key|credentials?|authorization)[\"']?[[:space:]]*[=:]|bearer |[^[:space:]:]:[^[:space:]@]+@"
 NEEDS_EVIDENCE=0 REPAIRABLE=0 OVERSIZE= OWN_HINTS=
+utf8_prefix() {  # cut -c can count bytes. Read at most four bytes per character, independent of the locale.
+  command -v python3 >/dev/null || { cut -c "1-$1"; return; }
+  python3 -I -B -S -c 'import sys; n = int(sys.argv[1])
+sys.stdout.buffer.write(sys.stdin.buffer.read(4 * n).decode("utf-8", "replace")[:n].encode())' "$1"
+}
 first_reason() {
   # The cause, never a banner (G200): the gate's first `fail:` or `REFUSED` line, wherever it sits; else its first error
   # line; else its last line that is no noise, or, when that only says what to do (G1117), the finding above it if any.
+  # Keep grep's line number through selection. Even the full untrimmed text can occur twice with different fixes.
   local line found noise='^[[:space:]]*(==|ok:|note:|hint:|$)' ask='^[[:space:]]*(([A-Za-z_.-]*[_.-])?action[=:]|LLM agent:)' last=
-  line=$(grep -m1 -E '^[[:space:]]*([^[:space:]]+: )?(fail:|REFUSED )' "$1" 2>/dev/null) ||
-    line=$(grep -m1 -E '^[[:space:]]*([^[:space:]]+: )?(FAIL|ERROR|[Ee]rror:|fatal:|quality:|[Vv]iolation|\[[A-Za-z0-9_.:/-]+\] )|No such file or directory|command not found' "$1" 2>/dev/null) ||
-    { line=$(grep -v -E "$noise" "$1" 2>/dev/null | tail -n 1) && last=$line; } || line=
+  line=$(grep -n -m1 -E '^[[:space:]]*([^[:space:]]+: )?(fail:|REFUSED )' "$1" 2>/dev/null) ||
+    line=$(grep -n -m1 -E '^[[:space:]]*([^[:space:]]+: )?(FAIL|ERROR|[Ee]rror:|fatal:|quality:|[Vv]iolation|\[[A-Za-z0-9_.:/-]+\] )|No such file or directory|command not found' "$1" 2>/dev/null) ||
+    { line=$(grep -n -v -E "$noise" "$1" 2>/dev/null | tail -n 1) && last=${line#*:}; } || line=
   if [[ "$last" =~ $ask ]]; then
-    found=$(grep -viE "$noise|$ask|(^|[^0-9])0 (error|fail|violation|finding)|pass(ed|es)?([^a-z]|\$)|^[a-z_ .-]+[=:] *(fail(ed)?|errors?|[0-9]+)\$" "$1")
-    found=$(awk '!/:\/\// && $0 ~ "/[^[:space:]:]*:[0-9]+([:[:space:]]|$)|[.][A-Za-z][^[:space:]:]*:[0-9]+:" { print; hit = 1; exit } END { exit !hit }' <<<"$found" || grep -iE 'fail|error|violat|exceed|missing|forbid|not allowed' <<<"$found" | tail -n 1)
-    [ -z "$found" ] || grep -qiE "$PRIVATE" <<<"$found" || line=$found
+    found=$(grep -n -viE "$noise|$ask|(^|[^0-9])0 (error|fail|violation|finding)|pass(ed|es)?([^a-z]|\$)|^[a-z_ .-]+[=:] *(fail(ed)?|errors?|[0-9]+)\$" "$1")
+    found=$(awk '{ text = substr($0, index($0, ":") + 1) }
+      text !~ /:\/\// && text ~ "/[^[:space:]:]*:[0-9]+([:[:space:]]|$)|[.][A-Za-z][^[:space:]:]*:[0-9]+:" { print; hit = 1; exit }
+      END { exit !hit }' <<<"$found" || grep -iE 'fail|error|violat|exceed|missing|forbid|not allowed' <<<"$found" | tail -n 1)
+    [ -z "$found" ] || grep -qiE "$PRIVATE" <<<"${found#*:}" || line=$found
   fi
+  printf '%s:' "${line%%:*}"
+  line=${line#*:}
   line=$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//; s/^fail: //; s/^REFUSED //')
-  printf '%s' "${line:-no reason line printed; read the output above}" | cut -c1-200
+  printf '%s' "${line:-no reason line printed; read the output above}" | utf8_prefix 200
 }
 fix_line() {
-  # The arrow (`→`, `->`) or `fix:` line under the reason $2: a feedback report carries it too (#427); the reason keys the count.
-  local n
-  n=$(grep -n -m1 -F -- "$2" "$1" 2>/dev/null | cut -d: -f1); [ -n "$n" ] || return 0
-  sed -n "$((n + 1))p" "$1" | grep -m1 -E '^[[:space:]]*(→|->|fix:)' | sed -E 's/^[[:space:]]+//' | cut -c1-300
+  local n=$2  # Only the next line. The chain gate calls fail() for its repair too (G1186).
+  [[ "$n" =~ ^[1-9][0-9]*$ ]] || return 0
+  sed -n "$((n + 1)){p;q;}" "$1" | sed -E 's/^[[:space:]]+//; s/^fail: fix:/fix:/' |
+    grep -m1 -E '^(→|->|fix:)' | utf8_prefix 300
 }
 own_hints() {
   # The repository's own fix hints (.githooks/gate-hints, as staged; no upgrade writes it), `<text> => <hint>` a line: a
@@ -89,8 +99,10 @@ capture() {
   if [ "$log" = /dev/null ]; then "$@" 2>&1; status=$?
   else "$@" >"$log" 2>&1; status=$?; cat "$log" 2>/dev/null || true; fi
   if [ "$status" -ne 0 ]; then
-    reason=$(first_reason "$log")
-    [ "$log" = /dev/null ] || FIXES[${#REFUSED[@]}]=$(fix_line "$log" "$reason")
+    local selected
+    selected=$(first_reason "$log")
+    reason=${selected#*:}
+    [ "$log" = /dev/null ] || FIXES[${#REFUSED[@]}]=$(fix_line "$log" "${selected%%:*}")
     REFUSED+=("$label: $reason")
     grep -qE "update today's daily evidence|in today's evidence or update the record" "$log" && NEEDS_EVIDENCE=1
     grep -qE 'context does not match|checkout context|needs branch/revision tags' "$log" && REPAIRABLE=1
