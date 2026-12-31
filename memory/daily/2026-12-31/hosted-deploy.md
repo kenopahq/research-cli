@@ -194,3 +194,22 @@ Owner: repository
 - [branch: main] [rev: b3ba5ac3f201] Memory: reviewed; unchanged.
 - [branch: main] [rev: b3ba5ac3f201] Lessons: reviewed; no new lessons.
 - [branch: main] [rev: b3ba5ac3f201] Decisions: reviewed; no new decisions.
+
+## Context 53dce1c2df23
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: 53dce1c2df23cb7cbb8af12448f1a52f5aab41a8
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: 53dce1c2df23] Made the hosted client default to https://research.h1.niyz.com with Tailscale auth when no token is configured. Preserved explicit bearer and custom-origin modes; updated the API-only skill and tests.
+- [branch: main] [rev: 53dce1c2df23] Memory: reviewed; unchanged.
+- [branch: main] [rev: 53dce1c2df23] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: 53dce1c2df23] Decisions: reviewed; no new decisions.

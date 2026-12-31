@@ -30,9 +30,11 @@ TOPICS = {
     "install": "Keep SKILL.md and research_cli.py together. Use Python 3.11+ and the absolute "
                "path to the sibling script: python3 -I -S /path/to/research_cli.py --help. "
                "Or install the executable as research-cli on PATH.",
-    "keys": "Set RESEARCH_API_URL to the trusted HTTPS origin. By default, set RESEARCH_API_TOKEN "
-            "in the environment. For a trusted private Tailscale edge, set RESEARCH_API_AUTH=tailscale "
-            "and unset RESEARCH_API_TOKEN instead. Network-only access may use operator-managed "
+    "keys": "RESEARCH_API_URL defaults to https://research.h1.niyz.com. With RESEARCH_API_TOKEN "
+            "unset and RESEARCH_API_AUTH unset, the client uses Tailscale mode against that origin. "
+            "For a custom Tailscale origin, set RESEARCH_API_URL and RESEARCH_API_AUTH=tailscale; "
+            "for bearer access, set RESEARCH_API_TOKEN and leave RESEARCH_API_AUTH unset or bearer. "
+            "Network-only access may use operator-managed "
             "provider credentials on the server; the client never sends provider keys. If the "
             "server has none, commands that need keys return missing_key. Never pass credentials "
             "as arguments.",
@@ -50,6 +52,7 @@ OPTIONS = frozenset("""--timeout --num-results --days-back --output-format --cou
 MAX_JSON = 8 * 1024 * 1024
 MAX_FILES = 25 * 1024 * 1024
 WALL_SECONDS = 150
+DEFAULT_ORIGIN = "https://research.h1.niyz.com"
 ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -65,7 +68,7 @@ def usage(message="Unsupported or ambiguous arguments. Run research-cli --help."
 
 def local(argv):
     if argv[:1] == ["feedback"]:
-        usage("Feedback is offline only. Use the native research-cli feedback preview; nothing was sent.")
+        usage("Feedback is not available through the hosted API; nothing was sent.")
     if argv[:2] == ["telegram", "login"] or argv[:1] == ["login"]:
         usage("Login is not available here. Ask the server operator to configure Telegram offline.")
     if argv == ["--version"]:
@@ -204,10 +207,12 @@ def unique_object(items):
 
 class API:
     def __init__(self):
-        self.url = origin(os.environ.get("RESEARCH_API_URL", ""))
+        self.url = origin(os.environ.get("RESEARCH_API_URL") or DEFAULT_ORIGIN)
         self.token = os.environ.get("RESEARCH_API_TOKEN")
         self.scope = None
-        auth = os.environ.get("RESEARCH_API_AUTH", "bearer")
+        auth = os.environ.get("RESEARCH_API_AUTH")
+        if auth is None:
+            auth = "bearer" if self.token is not None else "tailscale"
         if auth == "tailscale":
             if self.url.scheme != "https" or self.token is not None:
                 usage("Tailscale mode requires HTTPS and an unset RESEARCH_API_TOKEN.")

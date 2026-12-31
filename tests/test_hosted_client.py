@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "research-api"
@@ -128,13 +130,22 @@ class HostedClientTests(unittest.TestCase):
             self.assertIn(key, self.invoke("help", "keys").stdout)
         binary = shutil.copy2(self.script, self.root / "research-cli")
         self.invoke("--version", prefix=[binary])
+        self.env["RESEARCH_API_AUTH"] = "bearer"
         self.invoke("brave", "search", "q", code=2)
         self.assertFalse(self.server.calls)
 
+    def test_default_h1_origin_and_tailscale_auth(self):
+        with patch.dict(os.environ, {}, clear=True):
+            client = runpy.run_path(str(self.script))
+            api = client["API"]()
+            self.assertEqual(api.url.geturl(), "https://research.h1.niyz.com")
+            self.assertIsNone(api.token)
+            self.assertEqual(len(api.scope), 64)
+
     def test_keep_local_and_disallowed_operations_off_http(self):
         report = self.invoke("feedback", "preview", "--title", TOKEN, code=2)
-        self.assertIn("native", report.stderr.lower())
-        self.assertIn("feedback preview", report.stderr)
+        self.assertIn("not available", report.stderr.lower())
+        self.assertIn("feedback", report.stderr.lower())
         for args in [("telegram", "login", "--phone", TOKEN), ("--self-update",), ("login",),
                      ("telegram", "history", "name"), ("firecrawl", "map", "q"),
                      ("firecrawl", "papers", "login"), ("other", "search", "q"),
@@ -165,7 +176,7 @@ class HostedClientTests(unittest.TestCase):
 
     def test_require_exact_origin_and_token(self):
         origin = self.server.origin
-        for url in ("", "http://example.org", "http://localhost", "http://127.1", "ftp://127.0.0.1",
+        for url in ("http://example.org", "http://localhost", "http://127.1", "ftp://127.0.0.1",
                     origin + "/api", origin + "?", origin + "#", origin + "/?key=hidden",
                     origin.replace("//", "//user:pass@"), origin + "\n", "https://[::1]extra",
                     "https://example.org:0", "https://example.org:90000", "https://bad\\host",

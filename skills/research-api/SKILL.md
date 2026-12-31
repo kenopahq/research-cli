@@ -33,22 +33,25 @@ in a dedicated directory on PATH. Do not overwrite or accidentally invoke a nati
 installation. The hosted version reports `"api":"v1"`. Update the two skill files
 together. Help and version are local, even without configuration.
 
-Use the process environment supplied by the operator:
+No configuration is needed for the deployed H1 service. With `RESEARCH_API_URL`,
+`RESEARCH_API_AUTH`, and `RESEARCH_API_TOKEN` all unset, the client defaults to
+`https://research.h1.niyz.com` in Tailscale mode. No second sign-in is needed.
+The client sends neither a bearer token nor a login header. It generates a fresh,
+private `X-Research-Scope` for each invocation and reuses it for that job, waits
+and downloads. The scope is not a user identity. Do not log or share it.
 
-- `RESEARCH_API_URL`: trusted HTTPS origin only, optionally with a port. No path,
+Optional overrides:
+
+- `RESEARCH_API_URL`: a trusted HTTPS origin, optionally with a port. No path,
   user information, query or fragment. HTTP is for literal loopback IPs only.
-- **Bearer (default):** supply `RESEARCH_API_TOKEN` through the local secret manager.
-  Leave `RESEARCH_API_AUTH` unset or set it to `bearer`. Never put the token in
-  prompts, shell arguments, output or either skill file.
-- **Private Tailscale network:** set `RESEARCH_API_AUTH=tailscale` and **unset**
-  `RESEARCH_API_TOKEN`. Use the operator's trusted HTTPS origin. HTTP is never
-  allowed in this mode, even on loopback. No second sign-in is needed. The client
-  sends neither a bearer token nor a login header. It generates a fresh, private
-  `X-Research-Scope` for each invocation and reuses it for that job, waits and
-  downloads. The scope is not a user identity. Do not log or share it.
-
-For the deployed H1 service, use `RESEARCH_API_URL=https://research.h1.niyz.com`,
-`RESEARCH_API_AUTH=tailscale`, and leave `RESEARCH_API_TOKEN` unset.
+  Unset or empty uses `https://research.h1.niyz.com`.
+- **Bearer:** set `RESEARCH_API_TOKEN` through the local secret manager and leave
+  `RESEARCH_API_AUTH` unset or set it to `bearer`. A set token selects bearer mode
+  when `RESEARCH_API_AUTH` is unset. Never put the token in prompts, shell
+  arguments, output or either skill file.
+- **Other Tailscale origin:** set `RESEARCH_API_URL` and
+  `RESEARCH_API_AUTH=tailscale`, and leave `RESEARCH_API_TOKEN` unset. HTTP is
+  never allowed in this mode, even on loopback.
 
 Do not mix modes. A network-only service may be keyless, or the operator may
 configure one service-level provider file for it. If the service is keyless, use
