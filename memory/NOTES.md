@@ -11,7 +11,10 @@ The [feedback command](../src/research_cli/cli.py) runs before provider configur
 
 ## Integration points
 
-Link canonical source contracts and mapped submodule notes; do not copy them.
+The [private network mode](../docs/HOSTED/operations.md#private-tailscale-network)
+does not identify users or load accounts. An older client can read capabilities
+but lacks the [invocation scope](../docs/HOSTED/api.md#requests) for jobs. Use
+the matching client pair. [Main verification](daily/2026-12-31/hosted-deploy.md#context-c4b2349c6384).
 
 ## Constraints and gotchas
 

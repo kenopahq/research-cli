@@ -24,3 +24,25 @@ Owner: repository
 - [branch: feat/hosted-research-api] [rev: dae7b0c2cca4] Memory: reviewed; unchanged.
 - [branch: feat/hosted-research-api] [rev: dae7b0c2cca4] Lessons: reviewed; no new lessons.
 - [branch: feat/hosted-research-api] [rev: dae7b0c2cca4] Decisions: reviewed; no new decisions.
+
+## Context c4b2349c6384
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: c4b2349c638400169906665c89b636f4925198f8
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: c4b2349c6384] At c4b2349c the pilot run 52905195873 completed successfully on the exact gated tree c50a8f2a, including 92 Docker fixture tests and both non-root, no-network smoke commands. Verified both the outer digest of Actions artifact 18305191761 and its inner client archive against the local 9251-byte pair with SHA-256 58a06df9d5aba3c18dc4bc33f647cb5d80efe82462af33b33b62abfd24d05081. The six Docker test modules also passed from the versioned allowlist alone under local Python.
+- [branch: main] [rev: c4b2349c6384] Promoted that exact tip by fast-forward, without tags. Verified the remote API and local origin/main ref at c4b2349c, the hosted source, and the unchanged native version, updater, standard CI and shared skill. GitHub assigned Checks 475244974 and Image 475244976. Set and verified only the Checks ID. Main push runs 52905492798 and 52905497817 skipped with publication off. Release run 52905492824 ran only its route job: all native delivery jobs skipped. No image digest or live endpoint was established by registration.
+- [branch: main] [rev: c4b2349c6384] The private registry administrator path was selected. A verified private repository, environment-only publisher and distinct host read grant are required. No same-name repository or organization fallback was present at registration. The infrastructure owners prepared an inactive network route and confirmed an existing controller for the DNS prerequisite. Activation requires a real tested digest, loopback health and an operator receipt. No new sign-in, secrets in messages, public route or shared skill change.
+- [branch: main] [rev: c4b2349c6384] Standard CI 52905492906 passed on c4b2349c: Python 3.11 and 3.12 each ran 331 tests. Verified zero Image artifacts from registration and native latest v0.15.2. Updated the main knowledge pointers and recorded why registration cannot stand in for a tested digest. The new record is for a future explicit service-only tip, not permission to enable publication.
+- [branch: main] [rev: c4b2349c6384] Memory: reviewed; updated.
+- [branch: main] [rev: c4b2349c6384] Lessons: reviewed; updated.
+- [branch: main] [rev: c4b2349c6384] Decisions: reviewed; updated.

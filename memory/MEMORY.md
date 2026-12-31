@@ -16,6 +16,7 @@ Index only. Keep ≤200 lines / 25 KB. Details live in linked files. Memory is a
 - Name: research-cli
 - Stack: Python >=3.11 (stdlib HTTP; Telethon for Telegram)
 - Constraints: see AGENTS.md Boundaries
+- [Hosted Research CLI](../docs/HOSTED.md): [private access and release decision](DECISIONS.md#2026-12-31--keep-private-network-access-separate-from-personal-accounts) on main. Registration and live deployment are separate.
 
 ## Lessons
 
