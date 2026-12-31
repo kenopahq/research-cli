@@ -137,3 +137,22 @@ Owner: repository
 - [branch: main] [rev: a1a2d6b54eea] Memory: reviewed; unchanged.
 - [branch: main] [rev: a1a2d6b54eea] Lessons: reviewed; no new lessons.
 - [branch: main] [rev: a1a2d6b54eea] Decisions: reviewed; no new decisions.
+
+## Context c22af803e0bf
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: c22af803e0bfe765a2cbf963b989188daac9e080
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: c22af803e0bf] Operator confirmed docker.io/dublok/research-cli is private and publisher/H1 access is verified. Enabled RESEARCH_API_IMAGE and RESEARCH_HOSTED_ENABLED and pushed a fresh checked main commit to start Image publication.
+- [branch: main] [rev: c22af803e0bf] Memory: reviewed; unchanged.
+- [branch: main] [rev: c22af803e0bf] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: c22af803e0bf] Decisions: reviewed; no new decisions.
