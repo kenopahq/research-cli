@@ -25,10 +25,11 @@ This proves neither HTTPS ingress nor a real upstream account.
 
 The bundler refuses an existing output and prints the archive SHA-256. For a CI
 build use the `research-cli-v1-<full commit SHA>` artifact from the successful
-pilot run at that SHA. Compare the inner archive checksum with the bundler step,
-not the checksum of GitHub's outer ZIP. In a new, private directory verify the
-two regular entries against the pinned source: `research-cli/SKILL.md` (0644)
-and `research-cli/research_cli.py` (0755). From another directory run:
+main Checks run or the branch pilot at that SHA. Compare the inner archive
+checksum with the bundler step, not the checksum of GitHub's outer ZIP. In a
+new, private directory verify the two regular entries against the pinned source:
+`research-cli/SKILL.md` (0644) and `research-cli/research_cli.py` (0755).
+From another directory run:
 
 ```bash
 python3 -I -S "$SKILL_DIR/research_cli.py" --version
@@ -155,38 +156,59 @@ Do not publish a TCP port or fall back to a common account.
    provider. Stop promotion on identity, file or broad service failures. Do not
    record search results or auto-resubmit timed-out jobs.
 
-## Publication and recovery (separate authorization)
+## Automatic delivery and recovery
 
-The public repository owns [Checks](../../.github/workflows/checks.yml) and
-[Image](../../.github/workflows/image.yml). They run on disposable GitHub-hosted
-Ubuntu runners. Do not connect a privileged self-hosted runner to this public
-repository. The private reusable workflow examples under `.github/hosted-workflows/`
-are not active and must not be copied over the public workflows.
+**For a normal change, push to `main`.** No special commit subject, tag,
+workflow dispatch or server login is needed. The newest checked `main` tip wins.
 
-* Reserve the prefix `deploy(hosted):` at the start of the **tip commit** subject
-  for authorized service-only pushes to `main`. It skips the [native release](../../.github/workflows/release.yml),
-  which would otherwise advance `main` during the image build. A normal push or
-  a manual native release still uses the native workflow. Do not mix the two.
-* For initial registration leave `RESEARCH_HOSTED_ENABLED` unset. After the
-  workflow files are registered, give the operator the numeric repository,
-  Checks and Image workflow IDs. A pilot ID, run ID or branch build is not a
-  substitute. Set `RESEARCH_CHECKS_ID` to the Checks workflow ID and
-  `RESEARCH_API_IMAGE` to the approved private `docker.io/namespace/name` with
-  no tag or digest. Do not infer the destination from the source repository.
-* Restrict the `research-image` GitHub environment to the `main` branch before
-  granting its publisher `RESEARCH_DOCKERHUB_USERNAME` and `RESEARCH_DOCKERHUB_TOKEN`.
-  Keep those names out of repository and organization secrets. Do not pass them
-  to the build, test scripts, client or service. Confirm the repository already
-  exists, is private and has scoped push and host pull grants. Only then set `RESEARCH_HOSTED_ENABLED`
-  to `true` and use an explicit service-only push. Enabling a variable alone
-  does not publish an image. The [evidence script](../../.github/scripts/image_evidence.py)
-  rejects a stale head; never bypass that check.
-* The chain is main push → Checks → same-repository Image → push the full-SHA tag
-  → pull its exact digest while authenticated → log out → [test the local digest](../../.github/scripts/test-image.sh).
-  The delivery controller needs valid, current v1 evidence tying both run IDs and
-  attempts to that SHA and digest. A pushed tag is not a deployment. The operator
-  owns enrollment, vault mounts, the service adapter, digest pin and deployment
-  receipt. Verify the running digest and the readiness checks above.
+1. [Checks](../../.github/workflows/checks.yml) runs the Docker fixture suite on
+   every push and uploads the two-file skill archive. This step needs no registry
+   access. The archive is not an image or a deployment receipt.
+2. Once enabled, [Image](../../.github/workflows/image.yml) follows the successful
+   Checks run for that exact commit. It verifies the job attempt, builds and
+   smoke-tests locally, pushes the full-SHA tag, pulls its digest privately,
+   logs out and [tests that digest](../../.github/scripts/test-image.sh).
+   The [evidence script](../../.github/scripts/image_evidence.py) rechecks `main`
+   and ties both run IDs and attempts to the commit and digest. A stale head,
+   failed job or missing evidence must not result in a deployment.
+3. KCD verifies `image-evidence-v1-<Image run ID>-<attempt>` for the current tip,
+   pins the digest in `container-stacks` and runs the operator's Ansible play.
+   The source workflows do not contact the host. Verify the deployment receipt,
+   running digest and [service health](#prove-readiness-and-monitor). A successful
+   upload is not proof of a running container.
+
+### One-time enrollment
+
+The public repository uses disposable GitHub-hosted Ubuntu runners. Do not
+connect a privileged self-hosted runner. The private reusable workflow examples
+under `.github/hosted-workflows/` are not active.
+
+* Register the repository ID and both **workflow IDs** with the KCD owner.
+  A run ID or pilot build is not a substitute. Set `RESEARCH_CHECKS_ID` to the
+  Checks workflow ID and `RESEARCH_API_IMAGE` to the exact private repository
+  pinned in [Image](../../.github/workflows/image.yml), without a tag or digest.
+* Restrict the `research-image` job environment to `main`. The publisher uses
+  the managed `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` names only in the
+  registry step. The environment restricts this job, **not** which other jobs
+  could reference repository secrets. Do not pass grants to builds, test scripts,
+  clients or the service. CI for pull requests does not publish images.
+* Use the [read-only registry check](../../.github/workflows/registry-check.yml)
+  on `main` to check the publisher's view of the repository. It does not check
+  out source, create a repository or transfer an image. An unknown result is
+  not permission. The operator verifies worker access separately; a missing
+  tag does not establish whether the worker can pull.
+* Only after verifying the private destination and authorized access, set
+  `RESEARCH_HOSTED_ENABLED` to `true`. This is a persistent switch, not a
+  per-push action. Enabling it alone does not publish an image.
+* [Native releases](../RELEASE.md) use manual dispatch on `main`. They are not
+  part of the KCD journey and must not advance the branch during deployment.
+
+### Recovery
+
+* To stop publication, disable `RESEARCH_HOSTED_ENABLED` and cancel queued or
+  running Image jobs. Do not assume a retry will pick up new settings. After
+  restoring access, use a fresh checked push rather than retrying a publish job
+  from an earlier configuration.
 * Preserve the previous working digest, compatible registry configuration, prior
   skill pair and native install. If a rollout fails, stop new traffic, restore the
   prior digest and configuration through the operator, then repeat readiness and

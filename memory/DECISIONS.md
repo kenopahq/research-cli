@@ -6,6 +6,16 @@ choices belong in the mapped sidecar DECISIONS.md; link shared decisions here.
 Each choice includes checkout context or a precise daily-session citation, scope,
 and separate integration status. Experimental choices are not trunk architecture.
 
+## 2026-12-31 — Use KCD for main pushes
+
+The [user selected automatic delivery](STEERS.md#2026-12-31--automatic-delivery-from-main).
+Use the [normal KCD path](../docs/HOSTED/operations.md#automatic-delivery-and-recovery)
+instead of routing by commit subject. A native version commit would supersede
+the tested SHA before KCD could select it. Keep native releases available by
+manual dispatch on `main`, not in parallel with hosted delivery. Initial image
+access, KCD enrollment and live health require independent verification.
+[Decision context](daily/2026-12-31/hosted-deploy.md#context-932b08a9a3d0).
+
 ## 2026-12-31 — Keep private network access separate from personal accounts
 
 The [user's direction](STEERS.md#2026-12-31--private-hosted-release) selects the
@@ -14,8 +24,6 @@ not identify a human. `--tailnet` therefore loads no caller registry. A fresh
 client scope owns results and files; new scopes do not reset network quotas.
 Personal accounts stay in explicitly authenticated modes or the native client.
 
-Use the [hosted-only release path](../docs/HOSTED/operations.md#publication-and-recovery-separate-authorization)
-because a native version commit would supersede the verified image source.
 The code reached `main` at `c4b2349c`. Registration did not deploy an image.
 [Verification](daily/2026-12-31/hosted-deploy.md#context-c4b2349c6384).
 

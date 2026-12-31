@@ -4,12 +4,14 @@
 
 Source of truth: [`.github/workflows/release.yml`](../.github/workflows/release.yml) + [`scripts/semver.py`](../scripts/semver.py). Do not invent a second process.
 
-This applies to manual native releases and ordinary pushes to `main`. For a
-service-only push, the tip commit subject starts with `deploy(hosted):`. That
-push skips the native release, even if the image publisher is disabled. Normal
-CI still runs. This keeps the [hosted image](HOSTED/operations.md#publication-and-recovery-separate-authorization)
-and the checks that approved it on the same revision. Do not use the prefix for
-a native release.
+Run **Release binaries** manually on `main` for an authorized native release.
+An ordinary `main` push starts CI and the [hosted delivery path](HOSTED/operations.md#automatic-delivery-and-recovery),
+not a version bump. Commit subjects do not select a deployment path.
+
+Do not dispatch a native release during a hosted rollout. The version job pushes
+a new commit, and KCD accepts an image only for the current `main` tip. The
+release bot's own push is not a new hosted release. A subsequent ordinary push
+runs the hosted checks again.
 
 | Step | Job | What happens |
 |------|-----|----------------|

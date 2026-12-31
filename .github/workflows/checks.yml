@@ -9,10 +9,7 @@ permissions:
 
 jobs:
   checks:
-    if: >-
-      vars.RESEARCH_HOSTED_ENABLED == 'true' &&
-      github.event.head_commit.id == github.sha &&
-      startsWith(github.event.head_commit.message, 'deploy(hosted):')
+    if: github.event.head_commit.id == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -20,3 +17,11 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --no-cache --file Dockerfile.checks .
+      - name: Assemble the tested two-file skill
+        run: python3 -I -S scripts/bundle-hosted.py dist/research-cli-v1.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: research-cli-v1-${{ github.sha }}
+          path: dist/research-cli-v1.tar.gz
+          if-no-files-found: error
+          retention-days: 7

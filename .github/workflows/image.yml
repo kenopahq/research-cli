@@ -11,7 +11,8 @@ permissions:
 
 env:
   SHA: ${{ github.event.workflow_run.head_sha }}
-  IMAGE: ${{ vars.RESEARCH_API_IMAGE }}
+  # Keep the destination fixed even when only the publish job is rerun.
+  IMAGE: docker.io/dublok/research-cli
   RESEARCH_HOSTED_ENABLED: ${{ vars.RESEARCH_HOSTED_ENABLED }}
   RESEARCH_CHECKS_ID: ${{ vars.RESEARCH_CHECKS_ID }}
 
@@ -30,8 +31,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    outputs:
-      publish: ${{ steps.validate.outputs.publish }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -40,23 +39,21 @@ jobs:
       - id: validate
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIGURED_IMAGE: ${{ vars.RESEARCH_API_IMAGE }}
           CHECKS_RUN_ID: ${{ github.event.workflow_run.id }}
           CHECKS_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
-          # Read the exact default-branch commit, not an optional webhook message.
-          message=$(git log -1 --format=%B HEAD)
-          [[ $message == 'deploy(hosted):'* ]] || exit 0
+          test "$GITHUB_REPOSITORY_ID" = 1348607650
+          test "$CONFIGURED_IMAGE" = "$IMAGE"
           python3 -I -S .github/scripts/image_evidence.py check
           # A successful run must not stand in for a skipped Checks job.
           result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECKS_RUN_ID/attempts/$CHECKS_ATTEMPT/jobs" \
             --jq '.jobs[] | select(.name == "checks") | .conclusion')
           test "$result" = success
-          echo 'publish=true' >> "$GITHUB_OUTPUT"
 
   publish:
     needs: validate
-    if: needs.validate.outputs.publish == 'true'
     environment: research-image
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -72,18 +69,20 @@ jobs:
           docker build --platform linux/amd64 --build-arg REVISION="$SHA" --tag "$candidate" .
           python3 -I -S scripts/smoke-hosted.py "$candidate"
           docker tag "$candidate" "$IMAGE:$SHA"
-      - name: Recheck main after the build and any environment approval
+      - name: Recheck enrollment and main before login, including publish-only retries
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIGURED_IMAGE: ${{ vars.RESEARCH_API_IMAGE }}
         run: |
           set -euo pipefail
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          test "$tip" = "$SHA"
+          test "$GITHUB_REPOSITORY_ID" = 1348607650
+          test "$CONFIGURED_IMAGE" = "$IMAGE"
+          python3 -I -S .github/scripts/image_evidence.py check
       - id: registry
         name: Push to the private repository and pull the exact digest
         env:
-          DOCKERHUB_USERNAME: ${{ secrets.RESEARCH_DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.RESEARCH_DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
           export LC_ALL=C

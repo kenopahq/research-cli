@@ -43,6 +43,7 @@ both existed and both skipped. The latter had zero artifacts.
 
 ## Lesson
 
-After the private destination and scoped grants are verified, use a fresh
-authorized `deploy(hosted):` main push. Verify the linked digest evidence before
-asking the operator to activate it.
+Verify the linked job attempts, tested digest and deployment receipt. Do not
+treat workflow registration or a client archive as proof of deployment. Use
+the [current main push procedure](../../../docs/HOSTED/operations.md#automatic-delivery-and-recovery),
+not the registration commit's subject, to select the release.

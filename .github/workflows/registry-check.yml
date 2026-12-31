@@ -1,0 +1,87 @@
+name: Registry check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'kenopahq/research-cli' &&
+      github.repository_id == '1348607650' &&
+      github.ref == 'refs/heads/main'
+    environment: research-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check private repository metadata
+        shell: python3 -I -S {0}
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          import http.client
+          import json
+          import os
+          import re
+
+          def unique_object(pairs):
+              obj = dict(pairs)
+              if len(obj) != len(pairs):
+                  raise ValueError
+              return obj
+
+          def reject_constant(value):
+              raise ValueError
+
+          def request(method, path, **kwargs):
+              conn = http.client.HTTPSConnection("hub.docker.com", timeout=10)
+              try:
+                  conn.request(method, path, **kwargs)
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      raise ValueError
+                  limit = 1_048_576
+                  raw = response.read(limit + 1)
+                  declared = response.getheader("Content-Length")
+                  if len(raw) > limit or (declared is not None and declared != str(len(raw))):
+                      raise ValueError
+                  return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=reject_constant)
+              finally:
+                  conn.close()
+
+          def flag(obj, key):
+              value = obj.get(key) if isinstance(obj, dict) else None
+              return str(value).lower() if type(value) is bool else "unknown"
+
+          try:
+              # GitHub expression comparisons ignore case. Check the exact runner context first.
+              if (os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or
+                  os.environ["GITHUB_REPOSITORY"] != "kenopahq/research-cli" or
+                  os.environ["GITHUB_REPOSITORY_ID"] != "1348607650" or
+                  os.environ["GITHUB_REF"] != "refs/heads/main"):
+                  raise ValueError
+              identifier = os.environ["DOCKERHUB_USERNAME"]
+              secret = os.environ["DOCKERHUB_TOKEN"]
+              if not identifier.strip() or not secret.strip():
+                  raise ValueError
+              auth = request("POST", "/v2/auth/token", headers={"Content-Type": "application/json"},
+                             body=json.dumps({"identifier": identifier, "secret": secret}))
+              token = auth["access_token"]
+              if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+                  raise ValueError
+              repo = request("GET", "/v2/namespaces/dublok/repositories/research-cli",
+                             headers={"Authorization": "Bearer " + token})
+              if repo["namespace"] != "dublok" or repo["name"] != "research-cli":
+                  raise ValueError
+              permissions = repo.get("permissions")
+              private = flag(repo, "is_private")
+              readable = flag(permissions, "read")
+              writable = flag(permissions, "write")
+          except Exception:
+              # Never print a response, grant or exception, even on transport failures.
+              private = readable = writable = "unknown"
+          print(f"private={private} readable={readable} writable={writable}")
+          raise SystemExit(0 if private == readable == writable == "true" else 1)

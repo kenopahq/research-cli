@@ -41,7 +41,9 @@ pip install -e .
 # or: PYTHONPATH=src python -m research_cli --help
 ```
 
-Ordinary pushes to `main` bump **SemVer** (`vMAJOR.MINOR.PATCH`) from conventional commits and publish a GitHub Release. The reserved `deploy(hosted):` prefix on the tip commit selects the [hosted API path](docs/HOSTED/operations.md#publication-and-recovery-separate-authorization) instead. `research-cli --version` is `src/research_cli/__init__.py` (single source; `pyproject.toml` reads it). Bumps: `feat:` minor, `fix:`/`chore:`/`docs:`/other patch, `type!:` or `BREAKING CHANGE:` major (on 0.x, major is a minor).
+Push to `main` for the [hosted API](docs/HOSTED/operations.md#automatic-delivery-and-recovery). The Checks workflow tests the service and packages the two-file client. Once enrolled, KCD pins the tested image in `container-stacks` and deploys it through Ansible. No special commit message is needed.
+
+[Native releases](docs/RELEASE.md) run separately by manual dispatch on `main`. The release workflow calculates SemVer from conventional commits and updates `src/research_cli/__init__.py`, the version source for both `research-cli --version` and `pyproject.toml`.
 
 Standalone binaries and `research-cli.pyz` check for a newer release **after** ordinary commands, including `--version`. Once the background update finishes, later invocations use the new file. `research-cli --self-update` runs the updater in the foreground. `RESEARCH_CLI_NO_UPDATE=1` disables background updates. For pip installs, `--self-update` prints an upgrade command instead.
 

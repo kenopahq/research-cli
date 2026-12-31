@@ -34,7 +34,10 @@ tests/test_semver.py                 → conventional-commit bump rules and git 
 tests/fixtures.py                    → fixture JSON + local HTTP server
 .env.example                         → placeholder keys
 .github/workflows/ci.yml             → unittest on Python 3.11/3.12
-.github/workflows/release.yml        → test, SemVer bump/tag, pip-cached freeze, GitHub Release on every main commit
+.github/workflows/checks.yml         → main push: Docker fixture tests and the two-file hosted client archive
+.github/workflows/image.yml          → checked main tip: publish and test a private digest, then upload KCD evidence
+.github/workflows/registry-check.yml → manual enrollment check: repository privacy and publisher access, no image transfer
+.github/workflows/release.yml        → manual native release on main: test, SemVer bump/tag, zipapp, freeze and GitHub Release
 requirements-freeze.txt              → pinned PyInstaller + Telethon for the freeze job
 scripts/semver.py                    → next/apply MAJOR.MINOR.PATCH from v* tags + conventional commits
 scripts/build-zipapp.sh              → zipapp with vendored Telethon (`research-cli.pyz`)
@@ -48,4 +51,5 @@ scripts/build-zipapp.sh              → zipapp with vendored Telethon (`researc
 | CLI wiring | `src/research_cli/cli.py` | shared `--base-url`/`--timeout`, leaf subparser, `_dispatch` |
 | Skill stay-in-sync | `tests/test_skill.py` | examples must `parse_args`; every leaf command has an example |
 | Fixture HTTP | `tests/fixtures.py` | path-routed JSON, not live vendors |
-| Cut a release | `.github/workflows/release.yml` + `scripts/semver.py` | conventional commit on `main`; workflow owns `__version__`, tag, freeze, `gh release create --verify-tag` |
+| Deliver the API | [Hosted operations](HOSTED/operations.md#automatic-delivery-and-recovery) | Push `main`; KCD selects the current tested digest for `container-stacks` and Ansible |
+| Cut a native release | `.github/workflows/release.yml` + `scripts/semver.py` | dispatch on `main`; workflow owns `__version__`, tag, freeze, `gh release create --verify-tag` |
