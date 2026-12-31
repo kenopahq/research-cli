@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -182,7 +183,8 @@ gh() {
         for fragment in (
             "image_evidence.py check", "environment: research-image", '--build-arg REVISION="$SHA"',
             'python3 -I -S scripts/smoke-hosted.py "$candidate"', 'docker tag "$candidate" "$IMAGE:$SHA"',
-            "/git/ref/heads/main", "- id: registry", "docker login",
+            "GH_TOKEN: ${{ github.token }}", "CONFIGURED_IMAGE: ${{ vars.RESEARCH_API_IMAGE }}",
+            "python3 -I -S .github/scripts/image_evidence.py check", "- id: registry", "docker login",
             "--password-stdin", "unset DOCKERHUB_USERNAME DOCKERHUB_TOKEN", 'docker push "$IMAGE:$SHA"',
             'docker pull --platform linux/amd64 "$IMAGE@$digest"', "steps.registry.outputs.digest",
             '.github/scripts/test-image.sh --local "$IMAGE" "$DIGEST" "$SHA"',
@@ -361,6 +363,47 @@ class EvidenceTests(unittest.TestCase):
         self.ref["object"]["sha"] = "c" * 40
         self.invoke("write", valid=False)
         self.invoke("check", valid=False)
+
+    def test_publish_only_retry_rechecks_current_enrollment_and_main_before_registry(self) -> None:
+        # Rerunning publish need not rerun validate. Exercise the step immediately before registry alone.
+        image = (WORKFLOWS / "image.yml").read_text()
+        step = image.split("- id: registry\n", 1)[0].rsplit("\n      - ", 1)[1]
+        self.assertNotRegex(step, r"continue-on-error|if:|secrets\.|docker ")
+        script = textwrap.dedent(step.split("run: |\n", 1)[1])
+        # Both the old gh query and the shipped evidence script see the same offline main tip.
+        stubs = r'''
+gh() { printf '%s\n' "$MAIN_SHA"; }
+python3() {
+    "$PYTHON" -I -S - "$3" "$4" <<'PY'
+import os, runpy, sys
+from unittest.mock import patch
+with patch("http.client.HTTPSConnection") as https:
+    response = https.return_value.getresponse.return_value
+    response.status = 200
+    response.read.return_value = os.environ["MAIN_REF"].encode()
+    sys.exit(runpy.run_path(sys.argv[1])["main"](sys.argv[2:]))
+PY
+}
+'''
+        approved = "docker.io/dublok/research-cli"
+        base = self.env | {"PATH": os.devnull, "PYTHON": sys.executable, "MAIN_SHA": SHA,
+                           "GITHUB_REPOSITORY": "kenopahq/research-cli", "GITHUB_REPOSITORY_ID": "1348607650",
+                           "IMAGE": approved, "CONFIGURED_IMAGE": approved}
+        for overrides in (
+            {}, {"RESEARCH_HOSTED_ENABLED": "false"}, {"CONFIGURED_IMAGE": ""}, {"CONFIGURED_IMAGE": IMAGE},
+            {"GITHUB_REPOSITORY_ID": "1348607651"}, {"RESEARCH_CHECKS_ID": "72"}, {"MAIN_SHA": "c" * 40},
+        ):
+            with self.subTest(overrides=overrides):
+                env = base | overrides
+                # All repository IDs agree even for the wrong source, so only the exact pin can reject it.
+                self.event["repository"].update(id=int(env["GITHUB_REPOSITORY_ID"]), full_name=env["GITHUB_REPOSITORY"])
+                self.event_path.write_text(json.dumps(self.event))
+                self.ref["object"]["sha"] = env["MAIN_SHA"]
+                run = subprocess.run(
+                    ["/bin/bash", "-c", stubs + script], cwd=ROOT, env=env | {"MAIN_REF": json.dumps(self.ref)},
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(run.returncode == 0, not overrides, run.stderr)
 
     def test_commit_messages_do_not_route_main_pushes(self) -> None:
         for message in ("fix: normal", "", "deploy(hosted): ready\n\nbody", "Deploy(hosted): mixed case",

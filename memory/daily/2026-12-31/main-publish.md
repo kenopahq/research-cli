@@ -21,3 +21,24 @@ Owner: repository
 - [branch: detached] [rev: 932b08a9a3d0] Memory: reviewed; unchanged.
 - [branch: detached] [rev: 932b08a9a3d0] Lessons: reviewed; no new lessons.
 - [branch: detached] [rev: 932b08a9a3d0] Decisions: reviewed; no new decisions.
+
+## Context 8cf37b9af747
+
+<!-- agent-kit:context:begin -->
+Branch: detached
+Revision: 8cf37b9af747117897c22fbe592618868cfe2ce4
+Scope: checkout
+Verification: not-recorded
+Integration: unknown
+Target: unknown
+Integration-evidence: none
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: detached] [rev: 8cf37b9af747] At 8cf37b9a the new publish-only retry test reproduced five false accepts before workflow edits: enrollment off, missing target, wrong target, wrong repository and changed Checks ID. The old pre-login step already rejected a stale tip. The 26-test publication run exited 1 with those five subtest failures and a missing workflow fragment.
+- [branch: detached] [rev: 8cf37b9af747] The publish-only pre-login step now checks the exact repository and configured destination. It calls the shipped evidence check for enrollment, workflow ID, event and current main tip. Offline fixtures drove the shipped shell and Python without rerunning validate. They rejected the five prior false accepts and the stale SHA, and accepted the matching run. No registry access, push, release or deployment occurred.
+- [branch: detached] [rev: 8cf37b9af747] Fresh temporary homes: 26/26 publication tests and 132/132 hosted tests passed with no skips. PyYAML accepted the workflow without duplicate keys. Only the step immediately before registry changed against 8cf37b9a. All six Bash steps passed bash -n. Each check exited 0 after the fix.
+- [branch: detached] [rev: 8cf37b9af747] Memory: reviewed; unchanged.
+- [branch: detached] [rev: 8cf37b9af747] Lessons: reviewed; no new lessons.
+- [branch: detached] [rev: 8cf37b9af747] Decisions: reviewed; no new decisions.

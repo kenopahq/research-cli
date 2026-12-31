@@ -69,13 +69,15 @@ jobs:
           docker build --platform linux/amd64 --build-arg REVISION="$SHA" --tag "$candidate" .
           python3 -I -S scripts/smoke-hosted.py "$candidate"
           docker tag "$candidate" "$IMAGE:$SHA"
-      - name: Recheck main after the build and any environment approval
+      - name: Recheck enrollment and main before login, including publish-only retries
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIGURED_IMAGE: ${{ vars.RESEARCH_API_IMAGE }}
         run: |
           set -euo pipefail
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          test "$tip" = "$SHA"
+          test "$GITHUB_REPOSITORY_ID" = 1348607650
+          test "$CONFIGURED_IMAGE" = "$IMAGE"
+          python3 -I -S .github/scripts/image_evidence.py check
       - id: registry
         name: Push to the private repository and pull the exact digest
         env:
