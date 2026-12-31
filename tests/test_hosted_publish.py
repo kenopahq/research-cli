@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / ".github/scripts"
+WORKFLOWS = ROOT / ".github/workflows"
 PIN = "f0d0308bd2cc9a274520a29e9cafc0e05caa98ea"
 IMAGE = "docker.io/example/research-api"
 DIGEST = "sha256:" + "b" * 64
@@ -23,10 +25,7 @@ SHA = "a" * 40
 
 class WorkflowTests(unittest.TestCase):
     def test_pilot_cannot_activate_future_publication(self) -> None:
-        active = ROOT / ".github/workflows"
-        for name in ("checks.yml", "image.yml"):
-            self.assertFalse((active / name).exists())
-        pilot = (active / "hosted-pilot.yml").read_text()
+        pilot = (WORKFLOWS / "hosted-pilot.yml").read_text()
         self.assertIn("on:\n  push:\n    branches: [feat/hosted-research-api]\n", pilot)
         self.assertIn("permissions:\n  contents: read\n", pilot)
         self.assertIn("runs-on: ubuntu-24.04", pilot)
@@ -36,7 +35,7 @@ class WorkflowTests(unittest.TestCase):
         for forbidden in ("secrets.", ": write", "docker push", "--push", "self-hosted", "workflow_dispatch:"):
             self.assertNotIn(forbidden, pilot)
 
-    def test_only_opted_in_reusable_jobs(self) -> None:
+    def test_inactive_reusable_templates(self) -> None:
         for name, reusable in (("Checks", "docker-ci"), ("Image", "docker-tested-push")):
             text = (ROOT / f".github/hosted-workflows/{name.lower()}.yml").read_text()
             self.assertIn(f"name: {name}\n", text)
@@ -66,6 +65,93 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(text.count("secrets."), 2)
                 for key in ("DOCKERHUB_USERNAME", "DOCKERHUB_TOKEN"):
                     self.assertIn(key + ": ${{ secrets." + key + " }}", text)
+
+    def test_public_workflows_only_allow_the_opted_in_main_chain(self) -> None:
+        checks = (WORKFLOWS / "checks.yml").read_text()
+        image = (WORKFLOWS / "image.yml").read_text()
+        for workflow in (checks, image):
+            self.assertIn("vars.RESEARCH_HOSTED_ENABLED == 'true'", workflow)
+            self.assertIn("branches: [main]", workflow)
+            self.assertIn("contents: read", workflow)
+            self.assertNotRegex(workflow, r"self-hosted|pipelines/|: write|pull_request|workflow_dispatch|:latest")
+            self.assertEqual(workflow.count("runs-on:"), workflow.count("runs-on: ubuntu-24.04"))
+            self.assertEqual(workflow.count("actions/checkout@"), workflow.count("persist-credentials: false"))
+        self.assertIn("name: Checks\n\non:\n  push:", checks)
+        self.assertIn("startsWith(github.event.head_commit.message, 'deploy(hosted):')", checks)
+        self.assertIn("docker build --no-cache --file Dockerfile.checks .", checks)
+        self.assertNotRegex(checks, r"environment:|secrets\.|--push|docker login")
+        self.assertIn("name: Image\n\non:\n  workflow_run:\n    workflows: [Checks]", image)
+        self.assertIn("types: [completed]", image)
+        self.assertNotIn("github.event.workflow_run.head_commit", image)
+        for condition in ("event == 'push'", "head_branch == 'main'", "conclusion == 'success'",
+                          "head_repository.id == github.event.repository.id", "head_sha == github.sha"):
+            self.assertIn("github.event.workflow_run." + condition, image)
+        self.assertIn("RESEARCH_CHECKS_ID: ${{ vars.RESEARCH_CHECKS_ID }}", image)
+        self.assertIn("IMAGE: ${{ vars.RESEARCH_API_IMAGE }}", image)
+
+    @staticmethod
+    def guard(workflow: str, step: str, **env: str) -> subprocess.CompletedProcess:
+        # Execute the shipped shell, not a second implementation of its conditions.
+        text = (WORKFLOWS / workflow).read_text().split(f"- id: {step}\n", 1)[1]
+        script = textwrap.dedent(text.split("run: |\n", 1)[1].split("\n\n", 1)[0])
+        stubs = '''
+git() { printf '%s\\n' "$MESSAGE"; }
+python3() { return "$EVIDENCE_STATUS"; }
+gh() { printf '%s\\n' "$JOB_RESULT"; }
+'''
+        return subprocess.run(
+            ["/bin/bash", "-euo", "pipefail", "-c", stubs + script],
+            env={"PATH": os.devnull, "GITHUB_OUTPUT": "/dev/stdout", "GITHUB_REF": "refs/heads/main",
+                 "GITHUB_REPOSITORY": "example/source", "CHECKS_RUN_ID": "820", "CHECKS_ATTEMPT": "2",
+                 "EVIDENCE_STATUS": "0", "JOB_RESULT": "success", **env},
+            capture_output=True, text=True, timeout=5,
+        )
+
+    def test_only_an_exact_deploy_subject_replaces_the_native_release(self) -> None:
+        release = (WORKFLOWS / "release.yml").read_text()
+        self.assertIn("  workflow_dispatch:", release)
+        self.assertIn("  test:\n    needs: route\n    if: needs.route.outputs.native == 'true'", release)
+        self.assertIn("  version:\n    needs: [test]", release)
+        image = (WORKFLOWS / "image.yml").read_text()
+        self.assertIn("  publish:\n    needs: validate\n    if: needs.validate.outputs.publish == 'true'", image)
+        for message, deploy in (
+            ("deploy(hosted): ready\n\nbody", True), ("fix: normal", False), ("", False),
+            ("feat: normal\n\ndeploy(hosted): not a subject", False), ("Deploy(hosted): wrong case", False),
+        ):
+            with self.subTest(message=message):
+                native = self.guard("release.yml", "route", GITHUB_EVENT_NAME="push", MESSAGE=message)
+                self.assertEqual(native.returncode, 0, native.stderr)
+                self.assertEqual("native=true" in native.stdout, not deploy)
+                image = self.guard("image.yml", "validate", MESSAGE=message)
+                self.assertEqual(image.returncode, 0, image.stderr)
+                self.assertEqual("publish=true" in image.stdout, deploy)
+        manual = self.guard("release.yml", "route", GITHUB_EVENT_NAME="workflow_dispatch", MESSAGE="deploy(hosted): ok")
+        self.assertEqual(manual.stdout.strip(), "native=true")
+        for held in ({"JOB_RESULT": "skipped"}, {"JOB_RESULT": "failure"}, {"EVIDENCE_STATUS": "1"}):
+            result = self.guard("image.yml", "validate", MESSAGE="deploy(hosted): ok", **held)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("publish=true", result.stdout)
+
+    def test_publication_is_scoped_and_digest_smoke_precedes_evidence(self) -> None:
+        image = (WORKFLOWS / "image.yml").read_text()
+        self.assertEqual(image.count("environment:"), 1)
+        self.assertEqual(image.count("secrets."), 2)
+        self.assertEqual(image.count("actions/upload-artifact@"), 1)
+        self.assertEqual(image.count("--push"), 1)
+        offset = 0
+        for fragment in (
+            "image_evidence.py check", "environment: research-image", '--build-arg REVISION="$SHA"',
+            "/git/ref/heads/main", "secrets.DOCKERHUB_USERNAME", "secrets.DOCKERHUB_TOKEN", "docker login",
+            "--password-stdin", "unset DOCKERHUB_USERNAME DOCKERHUB_TOKEN", "docker buildx build",
+            "--platform linux/amd64", '--tag "$IMAGE:$SHA"', "--metadata-file", "--push", "docker logout",
+            "containerimage.digest", '.github/scripts/test-image.sh "$IMAGE" "$digest" "$SHA"',
+            "image_evidence.py write", "actions/upload-artifact@",
+            "name: image-evidence-v1-${{ github.run_id }}-${{ github.run_attempt }}",
+            "image-evidence.json", "if-no-files-found: error", "retention-days: 90",
+        ):
+            offset = image.index(fragment, offset) + len(fragment)
+        authenticated = image.split("docker login", 1)[1].split("docker logout", 1)[0]
+        self.assertNotRegex(authenticated, r"scripts/|--secret|--build-arg|--push \.|--file Dockerfile")
 
     def test_checks_run_in_final_stage_with_narrow_context(self) -> None:
         modules = ["test_hosted_" + name for name in ("api", "e2e", "dispatch", "export", "jobs", "client")]
@@ -104,6 +190,7 @@ class EvidenceTests(unittest.TestCase):
         self.output = Path(tmp.name) / "evidence.json"
         self.env = {
             "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": str(self.event_path),
+            "GITHUB_REF": "refs/heads/main", "RESEARCH_HOSTED_ENABLED": "true", "RESEARCH_CHECKS_ID": "71",
             "GITHUB_REPOSITORY": "example/source", "GITHUB_REPOSITORY_ID": "42",
             "GITHUB_RUN_ID": "821", "GITHUB_RUN_ATTEMPT": "3", "GITHUB_SHA": SHA,
             "GH_TOKEN": "offline-placeholder", "IMAGE": IMAGE, "SHA": SHA,
@@ -156,6 +243,14 @@ class EvidenceTests(unittest.TestCase):
         self.invoke("write", valid=False)
         self.invoke("check", valid=False)
 
+    def test_workflow_identity_does_not_depend_on_optional_run_path(self) -> None:
+        del self.event["workflow_run"]["path"]
+        self.invoke("check", valid=True)
+        with patch.dict(self.event["workflow"], path=".github/workflows/other.yml"):
+            self.invoke("check", valid=False)
+        with patch.dict(self.event["workflow"], id=88), patch.dict(self.event["workflow_run"], workflow_id=88):
+            self.invoke("check", valid=False)
+
     def test_only_a_main_commit_ref_is_accepted(self) -> None:
         for ref in (
             None, {}, {"ref": "refs/tags/main", "object": self.ref["object"]},
@@ -193,6 +288,8 @@ class EvidenceTests(unittest.TestCase):
     def test_malformed_environment_is_not_evidence(self) -> None:
         for key, value in (
             ("GH_TOKEN", ""), ("GITHUB_EVENT_NAME", "push"), ("GITHUB_REPOSITORY", "example/.."),
+            ("GITHUB_REF", "refs/heads/other"), ("RESEARCH_HOSTED_ENABLED", ""), ("RESEARCH_HOSTED_ENABLED", "TRUE"),
+            ("RESEARCH_CHECKS_ID", ""), ("RESEARCH_CHECKS_ID", "071"), ("RESEARCH_CHECKS_ID", "72"), ("IMAGE", ""),
             ("GITHUB_REPOSITORY_ID", "0"), ("GITHUB_RUN_ID", "-1"), ("GITHUB_RUN_ATTEMPT", "3.0"),
             ("GITHUB_SHA", "c" * 40),
             ("SHA", "a" * 39), ("IMAGE", IMAGE + ":latest"), ("IMAGE", IMAGE + "@" + DIGEST),

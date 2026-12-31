@@ -1,0 +1,22 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: >-
+      vars.RESEARCH_HOSTED_ENABLED == 'true' &&
+      github.event.head_commit.id == github.sha &&
+      startsWith(github.event.head_commit.message, 'deploy(hosted):')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build --no-cache --file Dockerfile.checks .

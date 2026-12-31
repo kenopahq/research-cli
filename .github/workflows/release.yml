@@ -13,7 +13,24 @@ permissions:
   contents: write
 
 jobs:
+  # GitHub's startsWith ignores case. Reserve only the exact deploy prefix.
+  route:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      native: ${{ steps.route.outputs.native }}
+    steps:
+      - id: route
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME != push || $GITHUB_REF != refs/heads/main || $MESSAGE != 'deploy(hosted):'* ]]; then
+            echo 'native=true' >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: route
+    if: needs.route.outputs.native == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

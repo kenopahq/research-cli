@@ -36,9 +36,12 @@ def event_id(value: object) -> int:
 
 
 def checks_run(source: str, source_id: int, sha: str) -> dict[str, int]:
-    # The pinned workflow checks the configured workflow ID. Use the actual trigger,
-    # not a more recent run found by searching for the same SHA or workflow name.
-    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "Not a workflow_run")
+    # Bind the actual trigger, not a later run found by SHA or workflow name.
+    require(
+        os.environ["GITHUB_EVENT_NAME"] == "workflow_run" and os.environ["GITHUB_REF"] == "refs/heads/main"
+        and os.environ["RESEARCH_HOSTED_ENABLED"] == "true",
+        "Expected an enabled main workflow_run",
+    )
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     run = event["workflow_run"]
     workflow = event["workflow"]
@@ -51,8 +54,9 @@ def checks_run(source: str, source_id: int, sha: str) -> dict[str, int]:
         event["action"] == run["status"] == "completed" and run["conclusion"] == "success"
         and run["event"] == "push" and run["head_branch"] == "main"
         and run["head_sha"] == sha and run["name"] == workflow["name"] == "Checks"
-        and run["path"] == workflow["path"] == CHECKS_PATH
-        and event_id(run["workflow_id"]) == event_id(workflow["id"]),
+        # The workflow path is mandatory. Reject a conflicting copy on the run if present.
+        and run.get("path", CHECKS_PATH) == workflow["path"] == CHECKS_PATH
+        and event_id(run["workflow_id"]) == event_id(workflow["id"]) == env_id("RESEARCH_CHECKS_ID"),
         "Expected successful Checks for this main push",
     )
     return {
