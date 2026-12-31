@@ -78,3 +78,24 @@ Owner: repository
 - [branch: main] [rev: 932b08a9a3d0] Memory: reviewed; updated.
 - [branch: main] [rev: 932b08a9a3d0] Lessons: reviewed; updated.
 - [branch: main] [rev: 932b08a9a3d0] Decisions: reviewed; updated.
+
+## Context 2c584d7cf2ae
+
+<!-- agent-kit:context:begin -->
+Branch: main
+Revision: 2c584d7cf2ae01417333767d13a6c556bbaaeadd
+Scope: checkout
+Verification: GitHub ref, workflow bytes, CI logs and two-file client artifact
+Integration: merged
+Target: refs/remotes/origin/main
+Integration-evidence: 2c584d7cf2ae01417333767d13a6c556bbaaeadd
+Deployment: unknown
+Owner: repository
+<!-- agent-kit:context:end -->
+
+- [branch: main] [rev: 2c584d7cf2ae] Ordinary main push 2c584d7c reached the remote with gated tree 5f4803d3 (staged diff 832f2b73). The working tree, knowledge and index gates passed, and the post-commit tree and all three parent IDs matched. Verified the remote main ref and exact workflow contents. [CI](https://github.com/kenopahq/research-cli/actions/runs/52910401115) passed 344 tests each on Python 3.11 and 3.12. [Checks](https://github.com/kenopahq/research-cli/actions/runs/52910401201) passed 92 tests. Archive 18308065368 matched the Actions ZIP digest and the source pair, inner SHA-256 58a06df9d5aba3c18dc4bc33f647cb5d80efe82462af33b33b62abfd24d05081. No Release binaries run, no native tag change.
+- [branch: main] [rev: 2c584d7cf2ae] Verified the main-only environment policy, exact diagnostic bytes, intended repository assignments and no same-name environment or organization override. The [metadata-only run](https://github.com/kenopahq/research-cli/actions/runs/52910475323) failed closed: private, readable and writable were all unknown. Nothing established absence, denial, private visibility or authority. [Image](https://github.com/kenopahq/research-cli/actions/runs/52910487235) skipped both jobs and produced no evidence. Asked the operator to check managed bootstrap inventory. Do not publish, pin or activate ingress on the basis of these results.
+- [branch: main] [rev: 2c584d7cf2ae] Updated the operations index and the decision status with the verified source-side result. No service activation, credential or native changes in this evidence update.
+- [branch: main] [rev: 2c584d7cf2ae] Memory: reviewed; unchanged.
+- [branch: main] [rev: 2c584d7cf2ae] Lessons: reviewed; no new lessons.
+- [branch: main] [rev: 2c584d7cf2ae] Decisions: reviewed; updated.

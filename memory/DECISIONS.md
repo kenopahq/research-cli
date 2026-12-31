@@ -15,6 +15,8 @@ the tested SHA before KCD could select it. Keep native releases available by
 manual dispatch on `main`, not in parallel with hosted delivery. Initial image
 access, KCD enrollment and live health require independent verification.
 [Decision context](daily/2026-12-31/hosted-deploy.md#context-932b08a9a3d0).
+The [source automation reached main](daily/2026-12-31/hosted-deploy.md#context-2c584d7cf2ae)
+at `2c584d7c`. That push tested the API and produced the client, not an image.
 
 ## 2026-12-31 — Keep private network access separate from personal accounts
 
