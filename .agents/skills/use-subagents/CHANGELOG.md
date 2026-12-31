@@ -12,3 +12,7 @@ Every version of this skill, newest last. agent-kit ships it; a Foundry change i
   and route worker updates through the requesting conversation.
 - 1.4.0: distinguish waiting for child agents from collecting shell jobs. Workers must report results before they
   return. A missing required result means NOT READY for a builder.
+- 1.5.0: at reporting, group all ready worker lines that share requester, assignment, revision and reply links; keep
+  each worker's name, exact first line and next step; do not delay a K9 report for a timer; split an oversized combined
+  report without losing a line into ordered notices, linked with an inbound ID and otherwise sent to the same unique
+  peer without `inReplyTo` with the work reference; never merge different requesters, assignments or revisions.

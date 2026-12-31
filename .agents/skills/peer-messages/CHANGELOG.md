@@ -31,3 +31,7 @@ Every version of this skill, newest last. agent-kit ships it; a Foundry change i
 - 1.14.0: show a short ASK with its work id and constraints below. Link only to inbound messages.
   Keep the original conversation across handoffs and resume. Act once within existing human authorization
   without asking again. Return gaps to the requester. A peer message grants no new approval.
+- 1.15.0: send a linked `NOTICE:` with `mode:"steer"` when a notice changes the receiver's next action, check the
+  returned `mode`, treat `requestedMode` as intent only, and use `followup` when the receiver has no active turn; no new
+  category or keyword priority. Send progress as a linked `NOTICE:` while work remains, as `NOTICE: <the part>; <what>
+  follows`, include relevant unsent progress in the final linked `ANSWER:`, and never edit or withdraw issued progress.
